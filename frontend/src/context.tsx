@@ -50,6 +50,7 @@ export type Play = {
   lesson: (step: number) => void
   leave: (end?: boolean) => void
   working: boolean
+  receiptPending: boolean
   pick?: { name: string; cb: (p: Pos) => void }
   choose: (name?: string, cb?: (p: Pos) => void) => void
   target?: Pos

@@ -19,14 +19,22 @@ type CardPermissions struct {
 	MaxAmount        int
 }
 
+func (w *World) cardFields(level, kind string) []string {
+	fields := []string{"balance", "hp"}
+	if !w.ClockHidden {
+		fields = append(fields, "tick")
+	}
+	if level == "T2" && !isFixed(kind) {
+		fields = append(fields, "cargo", "available")
+	}
+	return fields
+}
+
 func (w *World) cardPermissions(e *Entity) *CardPermissions {
 	if !e.Active() || !e.Core() && !e.T2() {
 		return nil
 	}
-	p := &CardPermissions{Fields: []string{"balance", "hp"}, MaxAmount: w.Defs[Money].High()}
-	if !w.ClockHidden {
-		p.Fields = append(p.Fields, "tick")
-	}
+	p := &CardPermissions{Fields: w.cardFields(e.Level, e.Kind), MaxAmount: w.Defs[Money].High()}
 	switch {
 	case e.Core():
 		p.Families = []string{"factory", "lock", "allow", "intercept"}
@@ -34,7 +42,6 @@ func (w *World) cardPermissions(e *Entity) *CardPermissions {
 		p.Families = []string{"sight", "strike", "scan", "shield"}
 	case !e.Fixed:
 		p.Families = []string{"return", "gather", "route", "sight", "scan", "strike", "shield", "break", "drop"}
-		p.Fields = append(p.Fields, "cargo", "available")
 	default:
 		return nil
 	}
@@ -42,6 +49,7 @@ func (w *World) cardPermissions(e *Entity) *CardPermissions {
 }
 
 var invalidCandidate = errors.New("只接受符合卡片规范的单个 JSON 对象，请检查字段、大小写和重复键")
+var unreadableCardField = errors.New("所选实体无权读取此字段")
 
 // Go's ordinary struct unmarshalling accepts case aliases, duplicate keys and
 // null for scalars. The wire format of model output intentionally accepts none.
@@ -101,7 +109,7 @@ func parseCondition(raw []byte, permissions *CardPermissions, depth int, remaini
 			return Expr{}, invalidCandidate
 		}
 		if !slices.Contains(permissions.Fields, e.Field) {
-			return Expr{}, errors.New("所选实体无权读取此字段")
+			return Expr{}, unreadableCardField
 		}
 	default:
 		return Expr{}, errors.New("条件操作符不在许可列表")

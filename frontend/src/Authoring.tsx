@@ -25,7 +25,7 @@ function readStored(key: string) {
 // The unlocked profile lives only in the personal API tab. Changing actor,
 // seat, world or tab unmounts it and cancels any outstanding provider request.
 export function Authoring({ actor, mode, onResult }: Props) {
-  const { g, run, working } = usePlay()
+  const { g, run, working, receiptPending } = usePlay()
   const slot = 'ordiva.provider.v1.' + g.ID + '.' + g.Me.ID
   const [stored, setStored] = useState(() => readStored(slot))
   const [restoring, restore] = useState('')
@@ -42,6 +42,8 @@ export function Authoring({ actor, mode, onResult }: Props) {
   const current = useRef<AbortController | null>(null)
   useEffect(() => () => current.current?.abort(), [])
   const busy = pending || working
+  // A new provider request can incur a charge before run() checks the journal.
+  const canSubmit = !busy && !receiptPending
   const a = actor.Authoring
   if (!a) return <Tip>当前实体不支持自建策略，请选择可用的移动单位、哨塔或生产点。</Tip>
   const choices = Object.values(g.Cards).filter((c) => a.Families.includes(c.Family))
@@ -107,14 +109,14 @@ export function Authoring({ actor, mode, onResult }: Props) {
     }
   }
   const submit = async () => {
-    if (busy || current.current) return
+    if (!canSubmit || current.current) return
     const controller = new AbortController()
     current.current = controller
     pause(true)
     tell('')
     try {
       if (!external && (!config || g.Me.Token < g.Config.GenFee)) return
-      const payload = external ? cardText(draft) : await completeCard(config!, prompt, controller.signal)
+      const payload = external ? cardText(draft, [prompt]) : await completeCard(config!, prompt, controller.signal)
       if (controller.signal.aborted) return
       const result = await run({
         Op: external ? 'import' : 'generate',
@@ -169,6 +171,7 @@ export function Authoring({ actor, mode, onResult }: Props) {
           </div>
         </details>
       </div>
+      {receiptPending && <Tip>请先核对上次断线的回执</Tip>}
       {external ? (
         <div className="well stack">
           <Tip>
@@ -186,7 +189,7 @@ export function Authoring({ actor, mode, onResult }: Props) {
             />
           </Field>
           <FilePicker label="读取卡片文件" accept=".json,.txt" read={file} />
-          <button className="primary" disabled={busy || !draft.trim()} onClick={submit}>
+          <button className="primary" disabled={!canSubmit || !draft.trim()} onClick={submit}>
             校验并导入
           </button>
         </div>
@@ -211,7 +214,7 @@ export function Authoring({ actor, mode, onResult }: Props) {
                 <button
                   className="primary flex"
                   onClick={submit}
-                  disabled={busy || g.Me.Token < g.Config.GenFee}
+                  disabled={!canSubmit || g.Me.Token < g.Config.GenFee}
                 >
                   {pending ? '正在请求…' : '生成并校验'}
                 </button>

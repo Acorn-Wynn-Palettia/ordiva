@@ -28,10 +28,12 @@ try {
 }
 let bootstrap = standalone ? null : new URLSearchParams(location.hash.slice(1)).get('host')
 if (bootstrap) history.replaceState({}, '', location.pathname)
-const pendingKey = () => (standalone ? sid + '.retry' : sid + '.retry.' + token.slice(0, 12))
+// A Host restart rotates the session key. Find an unconfirmed request only
+// after the new, authenticated snapshot identifies the same world and seat.
+const pendingKey = (snap: Snapshot) =>
+  [sid, 'retry', device, snap.Game.ID, snap.Game.Me.ID].join('.')
 const remember = (key: string) => {
   if (!key && token) {
-    sessionStorage.removeItem(pendingKey())
     sessionStorage.removeItem(traceKey())
   }
   token = key
@@ -147,7 +149,7 @@ export function useServer() {
   const [feedback, setFeedback] = useState<Result>()
   const [working, setWorking] = useState(false)
   const [connection, setConnection] = useState(0)
-  const [pending, setPending] = useState(storageReady && !!sessionStorage.getItem(pendingKey()))
+  const [pending, setPending] = useState(false)
   const dirty = useRef(0),
     busy = useRef(false),
     latest = useRef<Snapshot | undefined>(undefined),
@@ -169,7 +171,7 @@ export function useServer() {
         const result = await api<{ Key: string }>('join', { Code: code, Device: device })
         remember(result.Key)
         setStatus('loading')
-        setPending(!!sessionStorage.getItem(pendingKey()))
+        setPending(false)
         setFeedback(undefined)
         change()
       } catch (e) {
@@ -193,9 +195,10 @@ export function useServer() {
         latest.current.Session !== data.Session ||
         latest.current.Game.ID !== data.Game.ID ||
         latest.current.Game.Me.ID !== data.Game.Me.ID
-      )
+      ) {
+        setPending(!!sessionStorage.getItem(pendingKey(data)))
         note(data, '进入')
-      else if (wasOffline.current) note(data, '重连')
+      } else if (wasOffline.current) note(data, '重连')
       wasOffline.current = false
       latest.current = data
       setState(data)
@@ -292,7 +295,9 @@ export function useServer() {
   const submit = useCallback(
     async (body: { Cmd: Cmd; ID: string; World: string } & More): Promise<Result> => {
       if (busy.current) return { OK: false, Message: '等待上一次请求完成' }
-      const key = pendingKey()
+      const view = latest.current
+      if (!view || view.Game.ID !== body.World) return { OK: false, Message: '连接失效' }
+      const key = pendingKey(view)
       if (sessionStorage.getItem(key) && JSON.parse(sessionStorage.getItem(key)!).ID !== body.ID) {
         const x = { OK: false, Message: '请先核对上次断线的回执' }
         setFeedback(x)
@@ -311,7 +316,6 @@ export function useServer() {
         'renewLAN',
         'viewer',
       ].includes(body.Cmd.Op)
-      const view = latest.current
       if (journal) {
         note(view, sessionStorage.getItem(key) ? '重试' : '发送', body)
         try {
@@ -348,7 +352,12 @@ export function useServer() {
           disconnect('会话已结束，请向 Host 核对原席位。')
           return result
         }
-        if (journal) {
+        if (journal && e instanceof Rejected && (e.status === 400 || e.status === 415)) {
+          // The Host rejected the body before dispatch. Retrying it cannot succeed.
+          sessionStorage.removeItem(key)
+          setPending(false)
+          note(view, '拒绝', body, result)
+        } else if (journal) {
           setPending(true)
           note(view, '回执中断', body)
         }
@@ -366,7 +375,8 @@ export function useServer() {
     [state?.Game.ID, submit],
   )
   const retry = useCallback(() => {
-    const item = sessionStorage.getItem(pendingKey())
+    if (!latest.current) return
+    const item = sessionStorage.getItem(pendingKey(latest.current))
     if (item) void submit(JSON.parse(item))
   }, [submit])
   const leave = async (stop = false) => {

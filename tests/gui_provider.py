@@ -71,6 +71,20 @@ def enter(c):
     c.click("个人接口")
 
 
+def interrupt_receipt(c, label):
+    receipts = []
+
+    def interrupt(route):
+        receipts.append(route.fetch().json())
+        route.abort("failed")
+
+    c.page.route("**/api/action", interrupt, times=1)
+    c.click(label)
+    expect(c.dialog).to_contain_text("请先核对上次断线的回执")
+    assert len(receipts) == 1 and receipts[0]["OK"]
+    return receipts[0]
+
+
 def flow(c, service, directory):
     secrets = [KEY, PASSWORD, MODEL, GOAL, service.base]
     game = urlsplit(c.page.url).netloc
@@ -120,22 +134,40 @@ def flow(c, service, directory):
     prompt = c.field("完整生成提示词").input_value()
     assert all(v in prompt for v in ("cargo","balance","available","tick","Family","When","Args","8192",GOAL))
     assert not any(s in prompt for s in (KEY,PASSWORD,MODEL,service.base,"p1","p2"))
-    for status, content, error in [(401,KEY,"拒绝访问"),(429,KEY,"请求过多"),
-                                   (307,"","未取得有效"),(200,"bad","未取得有效"),
-                                   (200,json.dumps({**CARD,"Name":KEY}),"未取得有效")]:
+    refusals = [
+        (401, KEY, "拒绝访问"), (429, KEY, "请求过多"),
+        (307, "", "未取得有效"), (200, "bad", "未取得有效"),
+        (200, json.dumps({**CARD, "Name": KEY}), "未取得有效"),
+        (200, json.dumps({**CARD, "Desc": prompt}), "未取得有效"),
+        (200, json.dumps({"prompt": prompt, "card": CARD}), "未取得有效"),
+        (200, json.dumps({**CARD, "Do": "write"}), "未取得有效"),
+    ]
+    for status, content, error in refusals:
         service.status,service.content = status,content
         c.click("生成并校验")
         expect(c.dialog.get_by_role("alert")).to_contain_text(error)
         assert not submissions
         assert_private(c, secrets)
-    service.content = json.dumps({**CARD,"Do":"write"})
+    # A correctly shaped candidate still needs the Host's permission check.
+    service.content = json.dumps({**CARD, "Family": "factory"})
     assert not c.action("生成并校验",ok=False).get("Token")
     service.content = json.dumps(CARD)
-    result = c.action("生成并校验")
+    receipt = interrupt_receipt(c, "生成并校验")
+    expect(c.button("生成并校验")).to_be_disabled()
+    c.click("异地导入")
+    c.field("决策卡 JSON").fill(json.dumps(CARD))
+    expect(c.button("校验并导入")).to_be_disabled()
+    assert_private(c, secrets)
+    c.close_dialog()
+    result = c.action("核对并重试")
+    assert result == receipt
     assert result["Token"] == 3 and not result.get("Chip") and not result.get("Cost")
+    c.click("策略")
+    c.field("装载对象").select_option("u1")
+    c.click(re.compile("^Relay"))
     expect(c.dialog).to_contain_text("玩家 API")
     assert c.action(re.compile("^装载到"))["Chip"] == 2
-    assert len(service.calls) == 7
+    assert len(service.calls) == len(refusals) + 2
     for path, authorized, private, body in service.calls:
         assert path == "/v1/chat/completions" and authorized and private
         assert body == {"model":MODEL,"stream":False,"messages":[{"role":"user","content":prompt}]}
@@ -165,15 +197,17 @@ def flow(c, service, directory):
     c.click("异地导入")
     assert c.field("完整生成提示词").input_value()
     before = len(submissions)
-    for value in ({"api_key":KEY}, {**CARD, "When":{"key":KEY}}, {"password":PASSWORD}):
-        c.field("决策卡 JSON").fill(json.dumps(value))
+    duplicate = json.dumps(CARD).replace('"Amount": 30', '"Amount": 20, "Amount": 30')
+    hidden = json.dumps(CARD).replace('"When":', '"When":{"prompt":"' + GOAL + '"},"Wh\\u0065n":')
+    nested = {"Op": "and", "Args": [CARD["When"], {"Op": "always", "prompt": GOAL}]}
+    for value in ({"api_key": KEY}, {**CARD, "When": {"key": KEY}}, {"password": PASSWORD},
+                  {"prompt": GOAL, "card": CARD}, {**CARD, "When": nested}, duplicate, hidden):
+        c.field("决策卡 JSON").fill(value if isinstance(value, str) else json.dumps(value))
         c.click("校验并导入")
         expect(c.dialog.get_by_role("alert")).to_contain_text("不要包含凭据")
         assert len(submissions) == before and not unsafe
     c.field("决策卡 JSON").fill(json.dumps({**CARD,"Family":"issue"}))
     assert not c.action("校验并导入",ok=False).get("Token")
-    c.field("决策卡 JSON").fill(json.dumps(CARD).replace('"Amount": 30','"Amount": 20, "Amount": 30'))
-    assert not c.action("校验并导入",ok=False).get("Chip")
     c.field("读取卡片文件").set_input_files({"name":"card.json","mimeType":"application/json","buffer":json.dumps(CARD).encode()})
     expect(c.field("决策卡 JSON")).to_have_value(json.dumps(CARD))
     result = c.action("校验并导入")
@@ -183,7 +217,7 @@ def flow(c, service, directory):
     c.close_dialog()
     c.step_to(7)
     g = c.report("external-card")["Game"]
-    assert len(service.calls) == 7
+    assert len(service.calls) == len(refusals) + 2
     assert g["Units"]["h1"]["Bag"]["credit"] == 61
     assert [g["Me"][k] for k in ("Generated","Imported","Token","Chip")] == [0,1,10,4]
     assert not any(e["Action"]=="生成" for e in g["Events"])
@@ -327,6 +361,9 @@ def restart(browser, directory, service):
         client.field("本机口令").fill(PASSWORD)
         client.click("加密保存并解锁")
         expect(client.dialog).to_contain_text("个人接口已解锁")
+        client.click("异地导入")
+        client.field("决策卡 JSON").fill(json.dumps(CARD))
+        receipt = interrupt_receipt(client, "校验并导入")
         client.close_dialog()
         client.end(app)
         client.click("切换到英语")
@@ -343,8 +380,12 @@ def restart(browser, directory, service):
         client.field("Local passphrase").fill(PASSWORD)
         client.click("Unlock API")
         expect(client.dialog).to_contain_text("Personal API unlocked")
+        expect(client.dialog).to_contain_text("Check the interrupted receipt first")
+        expect(client.button("Generate and validate")).to_be_disabled()
         assert_private(client, [KEY, PASSWORD, MODEL, service.base])
         client.click("Close")
+        assert client.action("Check and retry") == receipt
+        expect(client.button("Check and retry")).to_have_count(0)
         client.click("Switch to Chinese")
         client.end(app)
         client.finish()

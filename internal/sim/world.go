@@ -336,7 +336,7 @@ func (w *World) Validate() error {
 		}
 	}
 	for id, c := range w.Cards {
-		if id != c.ID || w.checkCard(c, c.Source == "预设", true) != nil {
+		if id != c.ID || w.checkCard(c, c.Source == "预设", true, nil) != nil {
 			return fmt.Errorf("卡片不可用 · %s", id)
 		}
 	}

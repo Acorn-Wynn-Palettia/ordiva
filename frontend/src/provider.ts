@@ -119,32 +119,49 @@ async function limitedBody(response: Response) {
   }
 }
 
-export function cardText(raw: string, secret?: string): string {
+function isObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function conditionShape(value: unknown): boolean {
+  if (!isObject(value) || typeof value.Op !== 'string') return false
+  const size = Object.keys(value).length
+  return (
+    size === 1 ||
+    (size === 2 && Array.isArray(value.Args) && value.Args.every(conditionShape)) ||
+    (size === 3 && typeof value.Field === 'string' && typeof value.N === 'number')
+  )
+}
+
+// In valid JSON each colon outside a string introduces one object member.
+// Parsing drops duplicate members, which could hide private data in the raw text.
+function memberCount(json: string) {
+  return json.replace(/"(?:[^"\\]|\\.)*"/g, '').split(':').length - 1
+}
+
+export function cardText(raw: string, privateValues: string[] = []): string {
   const text = raw
     .trim()
     .replace(/^```(?:json)?\s*\n([\s\S]*?)\n\s*```$/i, '$1')
     .trim()
   if (enc.encode(text).length > 8192) throw new Error('卡片超出 8192 字节或编码无效')
   try {
-    // Reject accidental pastes of an API profile before sending anything to
-    // the game. Rule syntax and access remain authoritative on the Host.
-    const obj = JSON.parse(text, (field, value) => {
-      if (
-        /^(api[_-]?key|key|password|authorization|secret|access[_-]?token|credentials|endpoint|model)$/i.test(
-          field,
-        )
-      )
-        throw new Error()
+    // Only candidate fields may enter the game's requests and retry journal.
+    // The Host still validates the original DSL, permissions and game limits.
+    const obj = JSON.parse(text, (_, value) => {
+      if (typeof value === 'string' && privateValues.some((s) => value.includes(s))) throw new Error()
       return value
     })
-    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error()
-    // Preserve the original bytes so duplicate keys are still rejected by Go.
-    // Refuse accidental model echoes before they reach the game's retry queue.
     if (
-      secret &&
-      (text.includes(secret) ||
-        JSON.stringify(obj).includes(secret) ||
-        text.replace(/\\u([\da-f]{4})/gi, (_, n) => String.fromCharCode(parseInt(n, 16))).includes(secret))
+      !isObject(obj) ||
+      Object.keys(obj).length !== 5 ||
+      typeof obj.Family !== 'string' ||
+      typeof obj.Name !== 'string' ||
+      typeof obj.Desc !== 'string' ||
+      typeof obj.Amount !== 'number' ||
+      !conditionShape(obj.When) ||
+      memberCount(text) !== memberCount(JSON.stringify(obj)) ||
+      privateValues.some((s) => text.includes(s))
     )
       throw new Error()
     return text
@@ -183,7 +200,7 @@ export async function completeCard(settings: Provider, prompt: string, signal: A
     const response = JSON.parse(await limitedBody(res))
     const content = response?.choices?.[0]?.message?.content
     if (typeof content !== 'string' || !content.trim()) throw new ProviderError('模型没有返回可用的卡片内容')
-    return cardText(content, p.key)
+    return cardText(content, [p.key, p.endpoint, prompt])
   } catch (err) {
     if (err instanceof ProviderError) throw new Error(err.message)
     if (controller.signal.aborted) throw new Error('请求超时或已取消')

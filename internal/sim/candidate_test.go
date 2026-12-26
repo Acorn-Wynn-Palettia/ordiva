@@ -103,3 +103,41 @@ func TestCandidateOwnerAndScope(t *testing.T) {
 		t.Fatal("T3 cannot evaluate mobile cargo")
 	}
 }
+
+func TestLoadChecksDestinationFields(t *testing.T) {
+	w := fixture(t, "tutorial")
+	h, p := w.Core(0), w.Players["p1"]
+	h.Bag[Money], h.Bag[Stone], p.Chip = 200, 1, 30
+	built := w.produce(one("p1", Command{Actor: h.ID, Kind: "tower", At: h.At.Add(Pos{-1, 0})}))
+	if !built.OK {
+		t.Fatal(built)
+	}
+	tower := w.Units[built.ID]
+	payload := `{"Family":"strike","Name":"Guard","Desc":"Condition","Amount":0,"When":{"Op":"and","Args":[{"Op":"always"},{"Op":"gt","Field":"hp","N":0}]}}`
+	register := func(field string) string {
+		t.Helper()
+		r := w.Command("p1", Command{Op: "import", Actor: "u1", Payload: strings.Replace(payload, "hp", field, 1)}, false)
+		if !r.OK {
+			t.Fatal(r)
+		}
+		return r.Card
+	}
+	load := func(actor, id string) Result {
+		return w.load(one("p1", Command{Op: "load", Actor: actor, Cards: []string{id}}))
+	}
+	for _, field := range []string{"cargo", "available"} {
+		id := register(field)
+		chips, spent, loaded := p.Chip, p.ChipSpent, p.Loaded
+		old := append([]string(nil), tower.Cards...)
+		if r := load(tower.ID, id); r.OK || r.Chip != 0 || p.Chip != chips || p.ChipSpent != spent ||
+			p.Loaded != loaded || !reflect.DeepEqual(tower.Cards, old) {
+			t.Fatal("tower accepted a mobile-only condition or changed inventory", field, r)
+		}
+		if r := load("u1", id); !r.OK || r.Chip != 2 {
+			t.Fatal("mobile actor should still be able to load this card", r)
+		}
+	}
+	if r := load(tower.ID, register("hp")); !r.OK || r.Chip != 2 {
+		t.Fatal("legal replacement failed", r)
+	}
+}

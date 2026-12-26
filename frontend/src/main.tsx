@@ -116,6 +116,7 @@ function GameUI({ client, snap }: { client: Net; snap: Snapshot }) {
     snap,
     run,
     working,
+    receiptPending: pending,
     guide,
     lesson,
     room,

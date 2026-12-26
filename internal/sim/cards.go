@@ -67,9 +67,9 @@ func Presets() map[string]Card {
 }
 
 func (w *World) CheckCard(c Card, preset bool) error {
-	return w.checkCard(c, preset, false)
+	return w.checkCard(c, preset, false, nil)
 }
-func (w *World) checkCard(c Card, preset, stored bool) error {
+func (w *World) checkCard(c Card, preset, stored bool, targetFields []string) error {
 	if c.ID == "" || len(c.ID) > 96 || c.Name == "" || len([]rune(c.Name)) > 48 || len(c.Desc) > 640 || c.Version < 1 || c.Amount < 0 || c.Amount > 1000000 || len(c.Uses) > 8 {
 		return errors.New("卡片元数据无效或超出限制")
 	}
@@ -122,6 +122,9 @@ func (w *World) checkCard(c Card, preset, stored bool) error {
 			}
 			if e.Field == "tick" && w.ClockHidden && !preset && !stored {
 				return errors.New("底层时间不可访问")
+			}
+			if targetFields != nil && !slices.Contains(targetFields, e.Field) {
+				return unreadableCardField
 			}
 		default:
 			return errors.New("条件操作符不在许可列表")
@@ -242,7 +245,8 @@ func (w *World) loadCost(player, scope, kind string, cards []string) (int, error
 			return 0, errors.New("固定属性不允许这张卡")
 		}
 		if c.Owner != "" {
-			if err := w.CheckCard(c, false); err != nil {
+			// A card registered on a mobile T2 may later be selected for a tower.
+			if err := w.checkCard(c, false, false, w.cardFields(scope, kind)); err != nil {
 				return 0, err
 			}
 		}
