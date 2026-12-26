@@ -1,5 +1,5 @@
 import { language, local } from '../language'
-import type { Card, Game, Entity, Pos } from '../types'
+import type { Card, Game, Entity, Pos, ModuleState } from '../types'
 import { xy, toLocal } from '../types'
 import { messages } from './messages'
 
@@ -8,6 +8,13 @@ export const coordinates = (g: Game, p: Pos) =>
 export const ownerLabel = (g: Game, owner: string) =>
   g.Seats[owner] || (owner === 'training' ? '训练方' : '世界')
 export const unitsLabel = (g: Game, u: Entity) => u.Name + ' · ' + coordinates(g, u.At)
+export const moduleStatus = (state: ModuleState) =>
+  ({
+    direct: local('独立', 'Direct'),
+    linked: local('引用', 'Linked'),
+    inactive: local('条件未满足', 'Inactive'),
+    missing: local('未装载', 'Absent'),
+  })[state]
 
 // Wire values stay canonical even in translated selectors and saved ledgers.
 const terms = new Map(

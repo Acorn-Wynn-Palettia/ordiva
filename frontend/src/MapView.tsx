@@ -64,10 +64,15 @@ export default function MapView() {
     [error, setError] = useState(false)
   const [menu, drop] = useState(false),
     [labels, labelsOn] = useState(true)
+  const [sight, showSight] = useState(false)
+  const personal = sight && !layer ? unit?.Modules : undefined
+  useEffect(() => {
+    if (layer || !unit?.Modules) showSight(false)
+  }, [layer, !!unit?.Modules])
   const drag = useRef<{ x: number; y: number; offset: Dot; moved: boolean } | null>(null)
   const cam: Camera = { room, world, w, h, zoom, pan }
   const picture = useRef<Picture>({ game: g, cam, layer, inventory, labels })
-  picture.current = { game: g, cam, focus, actor: unit, hover, layer, inventory, labels }
+  picture.current = { game: g, cam, focus, actor: unit, hover, layer, inventory, labels, personal }
   const { to, from, s } = camera(g, cam)
   // Adjacent room centres differ by this many horizontal pixels. Zoom and
   // the shape of the world both affect the space available for labels.
@@ -353,25 +358,43 @@ export default function MapView() {
           </button>
         </div>
         <div className="layer-menu">
-          <button className={'toolglass layer ' + (layer ? 'active' : '')} onClick={() => drop(!menu)}>
+          <button
+            className={'toolglass layer ' + (layer || personal ? 'active' : '')}
+            onClick={() => drop(!menu)}
+          >
             <Layers3 />
-            {layer || '图层'} <ChevronDown size={14} />
+            {personal ? local('单机视野', 'Unit sight') : layer || '图层'} <ChevronDown size={14} />
           </button>
           {menu && (
             <div className="popover">
+              {unit?.Modules && (
+                <button
+                  className={personal ? 'sel' : ''}
+                  onClick={() => {
+                    setLayer('')
+                    showSight(!personal)
+                    drop(false)
+                  }}
+                >
+                  <Eye />
+                  {local('所选单位视野', 'Selected unit sight')}
+                  {personal && <Check />}
+                </button>
+              )}
               <small>地表与已登记变量</small>
               {[{ Name: '', Scope: 'none' }, ...layerList].map((d) => (
                 <button
                   key={d.Name}
-                  className={d.Name === layer ? 'sel' : ''}
+                  className={!personal && d.Name === layer ? 'sel' : ''}
                   onClick={() => {
+                    showSight(false)
                     setLayer(d.Name)
                     setInventory(false)
                     drop(false)
                   }}
                 >
                   {d.Name || '自然地貌'}
-                  {layer === d.Name && <Check />}
+                  {!personal && layer === d.Name && <Check />}
                 </button>
               ))}
               <hr />
@@ -401,6 +424,19 @@ export default function MapView() {
           </IconButton>
         </div>
       </div>
+      {personal && !pick && (
+        <div className="layer-caption toolglass">
+          <span>
+            {local(
+              `视距 ${personal.Range} 格 · 实际可见 ${personal.Visible.length} 格`,
+              `Range ${personal.Range} · ${personal.Visible.length} visible tiles`,
+            )}
+          </span>
+          <IconButton label="退出图层" onClick={() => showSight(false)}>
+            <X />
+          </IconButton>
+        </div>
+      )}
       {layer && !pick && (
         <div className="layer-caption toolglass">
           {isStock && (

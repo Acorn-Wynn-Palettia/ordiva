@@ -107,7 +107,7 @@ func init() {
 	cases[31] = func(p *probe) {
 		w := p.lab()
 		h := w.Core(0)
-		u := p.spawn(h, "courier", Pos{1, 0})
+		u := p.spawn(h, "courier", Pos{1, 0}, "gather", "return", "route")
 		u.Hold = true
 		for _, d := range []Variable{variable("温度", "global", 4, 0), variable("湿度", "cell", 0, 0), variable("序号", "entity", 2, 0)} {
 			p.require(p.register(d).OK && p.tick("p1", Command{Op: "setVar", Actor: u.ID, At: u.At, Name: d.Name, Value: 7}).OK, "%s · %s 写入 7", d.Name, d.Scope)

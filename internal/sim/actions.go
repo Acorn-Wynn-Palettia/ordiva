@@ -103,7 +103,10 @@ func (w *World) paid(i Intent, reason string, e *Entity, prev Stock, other, afte
 func (w *World) move(i Intent) Result {
 	c := i.Cmd
 	e := w.Units[c.Actor]
-	if !e.T2() || e.Fixed || !w.Has(e, "route") {
+	// A player-submitted step and a contest are free movement orders.
+	// Neither may inherit a route from an unrelated automatic trip.
+	if !e.T2() || !w.canFollowRoute(e) ||
+		(i.Rule == "manual" || i.Rule == "crossing") && !w.canRoute(e, "navigate") {
 		return w.Reject(i, "固定建筑不可移动，或未启用寻路")
 	}
 	if !w.In(c.At) || c.At.Dist(e.At) != 1 || w.Block(c.At) || w.Occupant(c.At) != nil {
@@ -113,6 +116,7 @@ func (w *World) move(i Intent) Result {
 		return w.Reject(i, fmt.Sprintf("%s 本地还缺 %d credit，无法移动", e.At, w.Cost()-e.Bag[Money]))
 	}
 	prev := e.Bag.Clone()
+	w.rememberBlocks(e)
 	e.At = c.At
 	w.applySignal(e)
 	e.Bag[Money] -= w.Cost()

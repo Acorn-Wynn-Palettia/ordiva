@@ -88,6 +88,7 @@ export type Plan = {
   HP: number
   Cards: string[]
 }
+export type ModuleState = 'direct' | 'linked' | 'inactive' | 'missing'
 export type Entity = {
   ID: string
   Name: string
@@ -123,6 +124,7 @@ export type Entity = {
   Kills: number
   Cargo: number
   Authoring?: { Families: string[]; Fields: string[]; MaxAmount: number }
+  Modules?: { Route: ModuleState; Sight: ModuleState; Range: number; Visible: number[] }
   VisibleInfo: boolean
   Hint: string
   Path?: Pos[]

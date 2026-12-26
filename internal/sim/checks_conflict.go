@@ -167,7 +167,7 @@ func init() {
 	}
 	cases[19] = func(p *probe) {
 		base := p.start(Spec{Mode: "practice", Period: 100})
-		u := p.spawn(base.Core(0), "courier", Pos{1, 0})
+		u := p.spawn(base.Core(0), "courier", Pos{1, 0}, "gather", "return", "route")
 		u.At = u.Source
 		u.Hold = true
 		base.Advance(90, false)
@@ -231,7 +231,7 @@ func init() {
 		snapshots := func(id string) View { return w.View(Viewer{Player: id, Vision: true, Intel: true}) }
 		va, vb := snapshots("p1"), snapshots("p2")
 		p.require(va.ID == vb.ID && va.Units[b.ID].ID == "" && vb.Units[a.ID].ID == "" && va.Cells[w.Index(b.At)] == nil, "未授权的全图和情报标志无效，对方私有资料未下发")
-		u := p.spawn(a, "courier", Pos{1, 0})
+		u := p.spawn(a, "courier", Pos{1, 0}, "gather", "return", "route")
 		u.Hold = true
 		p.require(!p.tick("p1", Command{Op: "move", Actor: u.ID, At: b.At}).OK && strings.Contains(u.Why, "受阻"), "移动失败有距离或堵路说明")
 		p.require(!p.tick("p1", Command{Op: "craft", Actor: a.ID, Name: Board}).OK && strings.Contains(a.Why, "不足"), "缺料有解释")

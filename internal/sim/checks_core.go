@@ -94,7 +94,7 @@ func init() {
 		r := w.produce(one("p1", Command{Actor: a.ID, Kind: "courier", At: a.At.Add(Pos{1, 0})}))
 		p.require(a.Owner == b.Owner && !r.OK && reflect.DeepEqual(b.Bag, prev), "同一玩家的异房余额不能用于本地生产 · %s", r.Message)
 		// Carry the actual debit across the intervening room along the causeway.
-		r = w.produce(one("p1", Command{Actor: b.ID, At: b.At.Add(Pos{-1, 0}), Kind: "courier", Amount: 120}))
+		r = w.produce(one("p1", Command{Actor: b.ID, At: b.At.Add(Pos{-1, 0}), Kind: "courier", Amount: 120, Cards: []string{"gather", "return", "route"}}))
 		u := w.Units[r.ID]
 		p.require(r.OK && b.Bag[Money] == prev[Money]-181, "乙房制造并拨付 120 启动资金")
 		u.Hold = true

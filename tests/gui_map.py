@@ -195,6 +195,63 @@ def cross_room(c):
     print("Traversed a negative world coordinate room edge in both directions, paid exactly two steps and reloaded")
 
 
+def module_visibility(c):
+    # T3 covers both targets. Only the selected T2's own sight may authorize a scan.
+    c.create("单房教程", seed=731)
+    before = c.report("modules-before")["Game"]
+    u = before["Units"]["u1"]
+    m = u["Modules"]
+    far = cell_key(before, 3, -2)
+    assert far in before["Cells"] and int(far) not in m["Visible"]
+    assert (m["Route"], m["Sight"], m["Range"]) == ("linked", "missing", 2)
+    status = c.page.locator(".module-status")
+    expect(status).to_contain_text("寻路 · 引用")
+    c.click("图层")
+    c.click("所选单位视野")
+    caption = c.page.locator(".layer-caption")
+    expect(caption).to_contain_text(f"视距 2 格 · 实际可见 {len(m['Visible'])} 格")
+    c.photo("unit-sight-default")
+
+    def orders(allowed):
+        c.click("调整指令")
+        c.click("获取信息", c.dialog)
+        c.field("选择行动坐标").select_option("3,-2")
+        scan = c.action("下令 · 获取信息", ok=allowed)
+        assert ("credit = " if allowed else "不可见") in scan["Message"]
+        c.click("行进", c.dialog)
+        c.field("选择行动坐标").select_option("1,-2")
+        c.action("下令 · 行进", ok=allowed)
+        c.close_dialog()
+
+    orders(False)
+    c.click("策略")
+    c.field("装载对象").select_option("u1")
+    for name in ("视觉", "寻路"):
+        c.click(name + " · v1")
+        assert c.action(re.compile("^装载到"))["Chip"] == 2
+    c.close_dialog()
+    after = c.report("modules-loaded")["Game"]
+    new = after["Units"]["u1"]["Modules"]
+    assert (new["Route"], new["Sight"], new["Range"]) == ("direct", "direct", 5)
+    assert int(far) in new["Visible"] and set(m["Visible"]) < set(new["Visible"])
+    assert after["Me"]["Chip"] == before["Me"]["Chip"] - 4
+    expect(status).to_contain_text("视觉 · 独立 · 5 格")
+    expect(caption).to_contain_text(f"视距 5 格 · 实际可见 {len(new['Visible'])} 格")
+    c.click("切换到英语")
+    expect(caption).to_contain_text(f"Range 5 · {len(new['Visible'])} visible tiles")
+    expect(status).to_contain_text("Routing · Direct")
+    c.photo("unit-sight-extended")
+    c.click("Switch to Chinese")
+    orders(True)
+    c.click("退出图层")
+    c.step_to(after["Tick"] + 2)
+    moved = c.report("modules-moved")["Game"]["Units"]["u1"]
+    assert moved["At"] == {"X": 1, "Y": -2} and moved["Bag"]["credit"] == u["Bag"]["credit"] - 2
+    assert moved["Modules"]["Visible"] != new["Visible"]
+    print("Unit sight expanded from", len(m["Visible"]), "to", len(new["Visible"]),
+          "tiles, a four-tile scan and two paid steps became available")
+
+
 def largest_world(c):
     # Check the entire drawn footprint, not only the room count in the snapshot.
     c.create("隔离试验", seats=6, extra=True)
@@ -235,6 +292,7 @@ if __name__ == "__main__":
         reset_tutorial(client)
         inspect(client)
         cross_room(client)
+        module_visibility(client)
         largest_world(client)
         client.end(app)
         client.finish()

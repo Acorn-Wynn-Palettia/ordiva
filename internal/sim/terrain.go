@@ -104,6 +104,10 @@ func (w *World) Sight(a, b Pos) bool {
 	if !w.In(a) || !w.In(b) {
 		return false
 	}
+	return clearRay(a, b, w.Block)
+}
+
+func clearRay(a, b Pos, blocked func(Pos) bool) bool {
 	dx, dy := abs(a.X-b.X), abs(a.Y-b.Y)
 	sx, sy := 1, 1
 	if a.X > b.X {
@@ -115,7 +119,7 @@ func (w *World) Sight(a, b Pos) bool {
 	ix, iy := 0, 0
 	for a != b {
 		test := (1+2*ix)*dy - (1+2*iy)*dx
-		if test == 0 && w.Block(a.Add(Pos{sx, 0})) && w.Block(a.Add(Pos{0, sy})) {
+		if test == 0 && blocked(a.Add(Pos{sx, 0})) && blocked(a.Add(Pos{0, sy})) {
 			return false
 		}
 		if test <= 0 {
@@ -126,7 +130,7 @@ func (w *World) Sight(a, b Pos) bool {
 			a.Y += sy
 			iy++
 		}
-		if a != b && w.Block(a) {
+		if a != b && blocked(a) {
 			return false
 		}
 	}
@@ -145,35 +149,78 @@ func (w *World) Range(e *Entity) int {
 	if e.Level == "T1" {
 		return 0
 	}
-	if w.Has(e, "sight") {
+	switch w.module(e, "sight") {
+	case "direct":
 		if e.Kind == "tower" {
 			return 6
 		}
 		return 5
+	case "linked":
+		// A weapon can acquire targets within its own reach. A separate
+		// sight card extends reconnaissance beyond weapon range.
+		if w.Has(e, "strike") {
+			return reach(e)
+		}
 	}
 	return 2
 }
 func (w *World) Sees(e *Entity, p Pos) bool {
 	return e.Active() && e.At.Dist(p) <= w.Range(e) && w.Sight(e.At, p)
 }
-func (w *World) Vision(player string) map[int]bool {
-	cells := map[int]bool{}
+
+func (w *World) observe(e *Entity, visit func(Pos)) {
 	lo, hi := w.Min(), w.Max()
+	d := w.Range(e)
+	for y := max(lo.Y, e.At.Y-d); y <= min(hi.Y, e.At.Y+d); y++ {
+		for x := max(lo.X, e.At.X-d); x <= min(hi.X, e.At.X+d); x++ {
+			p := Pos{x, y}
+			if e.At.Dist(p) <= d && w.Sight(e.At, p) {
+				visit(p)
+			}
+		}
+	}
+}
+
+// Keep only observed terrain and walls. A detour can put the obstacle
+// outside the next scan. Never remember transient occupants as barriers.
+func (w *World) rememberBlocks(e *Entity) {
+	w.observe(e, func(p Pos) {
+		i := w.Index(p)
+		if !w.Block(p) {
+			delete(e.KnownBlocks, i)
+			return
+		}
+		if e.KnownBlocks == nil {
+			e.KnownBlocks = map[int]bool{}
+		}
+		e.KnownBlocks[i] = true
+	})
+}
+
+// A stationary unit can destroy a wall or see an ally clear a rock. Discard
+// obsolete observations before sight can shrink on a later load or unload.
+func (w *World) forgetClearedBlocks() {
 	for _, e := range w.Units {
-		if !e.Owns(player) {
+		if e.KnownBlocks == nil {
 			continue
 		}
-		d := w.Range(e)
-		if e.Disabled {
-			d = 0
-		}
-		for y := max(lo.Y, e.At.Y-d); y <= min(hi.Y, e.At.Y+d); y++ {
-			for x := max(lo.X, e.At.X-d); x <= min(hi.X, e.At.X+d); x++ {
-				p := Pos{x, y}
-				if e.At.Dist(p) <= d && w.Sight(e.At, p) {
-					cells[w.Index(p)] = true
-				}
+		for index := range e.KnownBlocks {
+			p := w.XY(index)
+			if w.Sees(e, p) && !w.Block(p) {
+				delete(e.KnownBlocks, index)
 			}
+		}
+		if len(e.KnownBlocks) == 0 {
+			e.KnownBlocks = nil
+		}
+	}
+}
+
+func (w *World) Vision(player string) map[int]bool {
+	cells := map[int]bool{}
+	for _, e := range w.Units {
+		if e.Owns(player) {
+			w.observe(e, func(p Pos) { cells[w.Index(p)] = true })
 		}
 	}
 	return cells
@@ -189,17 +236,34 @@ func (w *World) route(start, goal Pos, radius int, traveller *Entity) []Pos {
 	return w.path(start, goal, radius, traveller, nil)
 }
 
-// Decide from the actor's own observations. Unseen terrain is tentatively
-// traversable, with the next step rechecked when it enters sight. Debug map
-// settings never affect planning. Actual moves always validate occupancy.
+// Plan using the owner's current view and the actor's remembered obstacles.
+// Unexplored terrain is tentatively traversable. Debug visibility is irrelevant.
+// Actual moves always validate occupancy.
 func (w *World) plannedRoute(e *Entity, start, goal Pos, radius int) []Pos {
-	return w.path(start, goal, radius, e, func(p Pos) bool { return w.visibleAt(e.Owner, p) })
+	// A route may test a tile repeatedly for passability and as part of a
+	// potential firing line. Only reuse observations within this search.
+	seen := map[Pos]bool{}
+	return w.path(start, goal, radius, e, func(p Pos) bool {
+		v, ok := seen[p]
+		if !ok {
+			v = w.visibleAt(e.Owner, p)
+			seen[p] = v
+		}
+		return v
+	})
 }
 func (w *World) path(start, goal Pos, radius int, traveller *Entity, known func(Pos) bool) []Pos {
 	if known == nil {
 		known = func(Pos) bool { return true }
 	}
-	reached := func(p Pos) bool { return p.Dist(goal) <= radius && (!known(p) || !known(goal) || w.Sight(p, goal)) }
+	// Even a ray with two visible endpoints may cross hidden terrain.
+	blocked := func(p Pos) bool {
+		if known(p) {
+			return w.Block(p)
+		}
+		return traveller != nil && traveller.KnownBlocks[w.Index(p)]
+	}
+	reached := func(p Pos) bool { return p.Dist(goal) <= radius && clearRay(p, goal, blocked) }
 	if !w.In(start) || !w.In(goal) || radius < 0 {
 		return nil
 	}
@@ -216,11 +280,11 @@ func (w *World) path(start, goal Pos, radius int, traveller *Entity, known func(
 			if _, ok := prev[n]; ok || !w.In(n) {
 				continue
 			}
+			if blocked(n) {
+				continue
+			}
 			if known(n) {
-				if w.Block(n) {
-					continue
-				}
-				if other := w.Occupant(n); other != nil && other != traveller {
+				if other := w.Occupant(n); other != nil && (traveller == nil || other.ID != traveller.ID) {
 					continue
 				}
 			}

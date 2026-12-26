@@ -233,6 +233,11 @@ func (w *World) Validate() error {
 		if !w.validStock(v.Bag) {
 			return fmt.Errorf("%s 库存超界", v.ID)
 		}
+		for index, blocked := range v.KnownBlocks {
+			if !v.T2() || v.Fixed || !blocked || index < 0 || index >= w.Width*w.Height {
+				return errors.New("无效实体或坐标")
+			}
+		}
 		for _, id := range v.Cards {
 			c, ok := w.Cards[id]
 			if !ok || c.Scope != v.Level || (c.Owner != "" && v.Owner != c.Owner) {

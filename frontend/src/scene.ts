@@ -29,6 +29,7 @@ export type Picture = {
   cam: Camera
   focus?: Pos
   actor?: Entity
+  personal?: Entity['Modules']
   hover?: Pos
   layer: string
   inventory: boolean
@@ -303,6 +304,14 @@ function activity(c: Pen, img: Picture, tiles: Pos[], t: number, positions: Map<
     { s, to } = camera(g, v)
   c.clearRect(0, 0, v.w, v.h)
   overlay(c, img, tiles)
+  if (img.personal) {
+    const seen = new Set(img.personal.Visible)
+    for (const p of tiles) {
+      if (!seen.has(idx(g, p))) continue
+      const [x, y] = to(p)
+      rhomb(c, x, y, A * s, B * s, '#5bffda35', '#90ffe2a8', Math.max(1, s))
+    }
+  }
   if (v.world) roomEdges(c, g, v)
   // A training unit can approach from behind a tall core and occupy its tile.
   const team = Object.values(g.Units).sort(

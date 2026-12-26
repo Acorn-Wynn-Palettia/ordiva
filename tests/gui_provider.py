@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 from gui_lan import seat, join
 from gui_support import Client, expect, host, suite
+from gui_worlds import create_unit
 
 KEY = "fixture-only-not-a-credential"
 PASSWORD = "temporary test passphrase"
@@ -284,6 +285,94 @@ def flow(c, service, directory):
 
 
 
+def prompt_contract(c):
+    c.create("独立练习", initial=460)
+    c.click("制造")
+    for m in ["木材", "木材", "石材", "木板"]:
+        c.click(m, c.dialog)
+        c.action("执行配方 · " + m)
+    c.close_dialog()
+    create_unit(c, "工程机", "-1,-2")
+    create_unit(c, "哨塔", "0,-2", fixed=True)
+    g = c.report("authoring-permissions")["Game"]
+    c.click("策略")
+    c.click("异地导入")
+
+    def check(actor, family):
+        c.field("装载对象").select_option(actor)
+        permissions = g["Units"][actor]["Authoring"]
+        prompt = c.field("完整生成提示词").input_value()
+        assert re.findall(r'^"([a-z]+)" \(Amount=', prompt, re.M) == permissions["Families"]
+        assert re.findall(r'^"([a-z]+)" = ', prompt, re.M) == permissions["Fields"]
+        assert all(part in prompt for part in ("2..8", "0..1000000", '"Op":"always"', '"Args"', "未知"))
+        examples = [json.loads(line) for line in prompt.splitlines() if line.startswith('{"Family"')]
+        assert len(examples) == 1 and set(examples[0]) == set(CARD) and examples[0]["Family"] == family
+        if actor != "u1":
+            assert not any(field in prompt for field in ("cargo", "available", '"return"'))
+
+    check("h1", "factory")
+    check("u1", "return")
+    assert "敌墙" in c.field("完整生成提示词").input_value()
+    assert "己方城墙只能由原生产点拆除" in c.field("完整生成提示词").input_value()
+    c.dialog.locator(".language").click()
+    english = c.field("Full generation prompt").input_value()
+    assert "enemy walls" in english and "Only the original base can dismantle friendly walls" in english
+    c.dialog.locator(".language").click()
+    draft = dict(Family="strike", Name="private-name", Desc="private-description", Amount=0,
+                 When={"Op": "and", "Args": [CARD["When"], {"Op": "eq", "Field": "tick", "N": 0}]})
+    c.field("决策卡 JSON").fill(json.dumps(draft))
+    registered = c.action("校验并导入")["Card"]
+    c.click("异地导入")
+    c.field("新建或修改").select_option(registered)
+    goal = 'change threshold\n"Family":"not-a-rule"'
+    c.field("策略目标").fill(goal)
+    prompt = c.field("完整生成提示词").input_value()
+    assert draft["Name"] not in prompt and draft["Desc"] not in prompt
+    assert json.loads(prompt.splitlines()[-1]) == goal
+    revision = next(json.loads(line) for line in prompt.splitlines() if line.startswith('{"Family"'))
+    assert set(revision) == set(CARD) and revision["When"] == draft["When"]
+    check("u2", "sight")
+    option = f'option[value="{registered}"]'
+    expect(c.field("新建或修改").locator(option)).to_have_count(0)
+    c.close_dialog()
+    c.debug()
+    c.switch("隐藏底层时钟", True)
+    c.close_dialog()
+    c.click("策略")
+    c.field("装载对象").select_option("u1")
+    c.click("异地导入")
+    assert '"tick"' not in c.field("完整生成提示词").input_value()
+    expect(c.field("新建或修改").locator(option)).to_have_count(0)
+    c.close_dialog()
+    c.debug()
+    c.switch("隐藏底层时钟", False)
+    c.close_dialog()
+    print("Actor-specific prompts, nested revision fields, quoted goal and hidden clock passed")
+
+
+def amount_hint(c):
+    c.create("单房教程", seed=731)
+    c.click("策略")
+    c.field("装载对象").select_option("u1")
+    c.click("异地导入")
+    # A valid card can still contradict the requested collection goal.
+    draft = {**CARD, "Amount": 24, "When": {"Op": "ge", "Field": "cargo", "N": 26}}
+    c.field("决策卡 JSON").fill(json.dumps(draft))
+    r = c.action("校验并导入")
+    assert not r.get("Token") and not r.get("Chip")
+    expect(c.dialog.locator(".pair").filter(has_text="回运目标量")).to_contain_text("24")
+    expect(c.dialog.locator(".pair").filter(has_text="实际行为")).to_contain_text("运输")
+    expect(c.dialog.locator(".pair").filter(has_text="触发条件")).to_contain_text("26")
+    expect(c.dialog).to_contain_text("无法达到这个回运条件")
+    c.dialog.locator(".language").click()
+    expect(c.dialog).to_contain_text("Automatic collection stops at the cargo target")
+    c.dialog.locator(".language").click()
+    c.click("运输 · v1", c.dialog)
+    expect(c.dialog).not_to_contain_text("无法达到这个回运条件")
+    c.close_dialog()
+    print("Contradictory delivery amount and cargo trigger are visible before loading")
+
+
 def guest_api(browser, h, service):
     h.create("局域网")
     h.click("局域网联机")
@@ -401,6 +490,8 @@ if __name__ == "__main__":
     with suite() as (browser,directory), host(directory) as (app,launcher), provider() as stub:
         client = Client(browser,launcher.read_text()).startup()
         flow(client,stub,directory)
+        prompt_contract(client)
+        amount_hint(client)
         guest_api(browser,client,stub)
         client.end(app)
         client.finish()

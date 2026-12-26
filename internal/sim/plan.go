@@ -11,7 +11,7 @@ func (w *World) plan(e *Entity) (Intent, bool) {
 	}
 	wait := func(msg string) (Intent, bool) { e.Last = "等待"; e.Why = msg; return Intent{}, false }
 	walk := func(p Pos, r int) (Intent, bool) {
-		if !w.Has(e, "route") {
+		if !w.canFollowRoute(e) {
 			return wait("未启用寻路卡")
 		}
 		path := w.plannedRoute(e, e.At, p, r)
@@ -177,7 +177,7 @@ func (w *World) plan(e *Entity) (Intent, bool) {
 			return wait("回程、交付和下次取货费不足，等待相邻补给")
 		}
 		if len(back) > 0 {
-			if !w.Has(e, "route") {
+			if !w.canFollowRoute(e) {
 				return wait("未启用寻路卡")
 			}
 			return action("move", "route", back[0], "", 0)
@@ -219,6 +219,13 @@ func (w *World) plan(e *Entity) (Intent, bool) {
 				// A high action price can consume part of the first yield.
 				// Never debit the base repeatedly for an unaffordable departure.
 				if take > fee && cash+take-fee >= minimum-fee {
+					// A balance condition may become true after refuelling.
+					// Don't spend a withdrawal fee if travel would still be blocked.
+					funded := *e
+					funded.Bag = Stock{Money: cash + take - fee}
+					if !w.canFollowRoute(&funded) {
+						return wait("未启用寻路卡")
+					}
 					return action("withdraw", "gather", h.At, h.ID, take)
 				}
 				if cash < minimum-fee {
@@ -280,8 +287,14 @@ func (w *World) Hint(e *Entity) string {
 	if e.Hold {
 		return "原地待命"
 	}
-	if e.Order != nil {
-		return Verb(e.Order.Op) + " → " + e.Order.At.String()
+	if o := e.Order; o != nil {
+		// Removing routing halts pursuit, but an in-range unit can still act.
+		inPlace := e.At == o.At || o.Op == "break" && e.At.Dist(o.At) == 1 ||
+			o.Op == "attack" && e.At.Dist(o.At) <= reach(e) && w.Sees(e, o.At)
+		if !inPlace && !w.canFollowRoute(e) {
+			return "未启用寻路卡"
+		}
+		return Verb(o.Op) + " → " + o.At.String()
 	}
 	if e.Core() {
 		if e.Auto {
@@ -296,11 +309,25 @@ func (w *World) Hint(e *Entity) string {
 		return "固定占位"
 	}
 	if e.Returning || e.Cargo > 0 && e.At == e.Source && w.Has(e, "haul") {
+		if h := w.Units[e.Home]; h != nil && e.At.Dist(h.At) > 1 && !w.canFollowRoute(e) {
+			return "未启用寻路卡"
+		}
 		return "将货物交回生产点"
 	}
 	if w.Has(e, "gather") {
 		if e.At == e.Source {
 			return "采集已发行的 credit"
+		}
+		if !w.canFollowRoute(e) {
+			// At the base a top-up may itself activate the route. Preview
+			// without changing the unit's cargo, last action or wait reason.
+			if home := w.Units[e.Home]; home.Active() && e.At.Dist(home.At) <= 1 {
+				preview := *e
+				if i, ok := w.plan(&preview); ok && i.Cmd.Op == "withdraw" {
+					return "补给行动费后出发"
+				}
+			}
+			return "未启用寻路卡"
 		}
 		return "前往负熵点 " + e.Source.String()
 	}

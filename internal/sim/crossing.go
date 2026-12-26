@@ -73,7 +73,7 @@ func (w *World) crossingReady(player string, ready bool) Result {
 	}
 	for _, p := range []string{"p1", "p2"} {
 		u := w.Units[d.Units[p]]
-		if !u.Active() || !u.Owns(p) || !u.Hold || u.At.Dist(d.Target) != 1 || u.Bag[Money] < w.Cost() || !w.Has(u, "route") {
+		if !u.Active() || !u.Owns(p) || !u.Hold || u.At.Dist(d.Target) != 1 || u.Bag[Money] < w.Cost() || !w.canRoute(u, "navigate") {
 			return No("请让双方先锋机在目标的相邻位置待命，备好移动费和寻路卡")
 		}
 		for _, i := range w.Pending {

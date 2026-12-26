@@ -151,6 +151,7 @@ type Entity struct {
 	Block, Intercept, Maintained           bool
 	Allowed, Invader, Binding              string
 	Order                                  *Command
+	KnownBlocks                            map[int]bool `json:",omitempty"`
 	Last, Why                              string
 	Trips, Kills, Cargo                    int
 	LastTick                               int `json:",omitempty"`

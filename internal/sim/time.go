@@ -277,6 +277,7 @@ func (w *World) Step() {
 		}
 	}
 	w.resolve(intents)
+	w.forgetClearedBlocks()
 	w.recordCrossing()
 	w.awaken()
 	for r := range w.Rooms {

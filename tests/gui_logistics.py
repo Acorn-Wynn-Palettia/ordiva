@@ -53,6 +53,34 @@ def depot(c):
     c.photo("12-coexist")
     print("Bank 0→8→4, carrier 18→7→6, tower supplied 4 and fired 4, distant withdrawal refused")
 
+    # Use the same tile on the shared map from two different points of view.
+    c.click("策略")
+    c.field("装载对象").select_option("u3")
+    c.click("获取信息 · v1")
+    assert c.action(re.compile("^装载到"))["Chip"] == 2
+    c.close_dialog()
+    c.click("图层")
+    c.click("所选单位视野")
+    caption = c.page.locator(".layer-caption")
+    expect(caption).to_contain_text("视距 2 格")
+    c.click("调整指令")
+    assert "不可见" in order(c, "获取信息", pos="4,-2", ok=False)["Message"]
+    c.field("当前实体").select_option("u3")
+    expect(c.button("行进", c.dialog)).to_have_count(0)
+    expect(c.dialog.locator(".pair").filter(has_text="每次成功动作")).to_contain_text("0 信用币")
+    c.click("地图选目标")
+    c.page.keyboard.press("Escape")
+    expect(c.dialog).to_be_visible()
+    c.close_dialog()
+    expect(caption).to_contain_text("视距 6 格")
+    c.click("获取信息")
+    c.field("选择行动坐标").select_option("4,-2")
+    scan = c.action("下令 · 获取信息")
+    assert scan["Message"] == "credit = 0" and not scan.get("Cost")
+    c.close_dialog()
+    c.click("退出图层")
+    print("Switching scan actor selected the tower and updated the map and action cost")
+
 
 def assembly(c):
     c.create("独立练习")

@@ -231,6 +231,45 @@ func (w *World) Has(e *Entity, op string) bool {
 	on, known := Eval(c.When, w.facts(e))
 	return on && known
 }
+
+// An explicit card takes precedence even when its condition is false. A
+// reference supplies the primitive needed by the parent, not a second slot.
+func (w *World) module(e *Entity, op string) string {
+	c := w.Equipped(e, op)
+	if c == nil {
+		return "missing"
+	}
+	if on, known := Eval(c.When, w.facts(e)); !on || !known {
+		return "inactive"
+	}
+	if slices.Contains(e.Cards, c.ID) {
+		return "direct"
+	}
+	return "linked"
+}
+
+func (w *World) canRoute(e *Entity, order string) bool {
+	if !e.Active() || e.Fixed || !e.T2() {
+		return false
+	}
+	switch w.module(e, "route") {
+	case "direct":
+		return true
+	case "linked":
+		// Logistics and deployment can follow their own routes. Free travel
+		// and approaching a separate break/attack target need a loaded card.
+		return order == "" || order == "invade" && w.Has(e, "drop")
+	}
+	return false
+}
+
+func (w *World) canFollowRoute(e *Entity) bool {
+	if e.Order != nil {
+		return w.canRoute(e, e.Order.Op)
+	}
+	return w.canRoute(e, "")
+}
+
 func (w *World) loadCost(player, scope, kind string, cards []string) (int, error) {
 	if len(cards) > 12 {
 		return 0, errors.New("卡槽不足")

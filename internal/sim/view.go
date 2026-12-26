@@ -26,6 +26,15 @@ type UnitView struct {
 	Hint        string
 	Path        []Pos            `json:",omitempty"`
 	Authoring   *CardPermissions `json:",omitempty"`
+	Modules     *ModuleView      `json:",omitempty"`
+}
+
+// The selected unit's line of sight is a subset of its owner's shared map.
+// The client cannot recompute it reliably from the already filtered world.
+type ModuleView struct {
+	Route, Sight string
+	Range        int
+	Visible      []int
 }
 type View struct {
 	ID, Name, Mode, RuleVersion, DSLVersion string
@@ -226,8 +235,14 @@ func (w *World) View(v Viewer) View {
 			continue
 		}
 		u := UnitView{Entity: *e, VisibleInfo: own || v.Intel}
+		u.KnownBlocks = nil // Route memory is not a map reveal.
 		if own {
 			u.Authoring = w.cardPermissions(e)
+			if e.Active() && e.T2() && (!e.Fixed || e.Kind == "tower") {
+				m := &ModuleView{Route: w.module(e, "route"), Sight: w.module(e, "sight"), Range: w.Range(e)}
+				w.observe(e, func(p Pos) { m.Visible = append(m.Visible, w.Index(p)) })
+				u.Modules = m
+			}
 		}
 		if u.VisibleInfo {
 			u.Hint = w.Hint(e)
@@ -237,9 +252,10 @@ func (w *World) View(v Viewer) View {
 					u.Bag[k], _ = w.Read(k, e.Bag, w.Tick)
 				}
 			}
-			if own && e.T2() && !e.Fixed {
+			if own && !e.Hold && w.canFollowRoute(e) {
 				dest, radius := e.Source, 0
-				if e.Returning || e.Cargo > 0 && e.At == e.Source && w.Has(e, "haul") {
+				returning := e.Returning || e.Cargo > 0 && e.At == e.Source && w.Has(e, "haul")
+				if returning {
 					if h := w.Units[e.Home]; h != nil {
 						dest = h.At
 						radius = 1
@@ -255,7 +271,7 @@ func (w *World) View(v Viewer) View {
 						radius = min(reach(e), w.Range(e))
 					}
 				}
-				if !e.Hold && (e.Order != nil || w.Has(e, "gather")) {
+				if e.Order != nil || returning || w.Has(e, "gather") {
 					for _, p := range w.plannedRoute(e, e.At, dest, radius) {
 						if !visible[w.Index(p)] {
 							break

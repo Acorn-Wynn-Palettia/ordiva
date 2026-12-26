@@ -636,6 +636,8 @@ export const messages: Record<string, string> = {
   新建或修改: 'Create or revise',
   新建决策卡: 'New decision card',
   策略目标: 'Strategy goal',
+  '例如，自动再生产后保留 50 信用币': 'For example, reserve 50 Credit after auto-production',
+  '例如，哨塔有余额时扩大视距': 'For example, extend tower sight while it has Credit',
   '例如，携带 30 时回运，产点空了就提前返回':
     'For example, return with 30 or return early if the source is empty',
   完整生成提示词: 'Full generation prompt',
@@ -1499,6 +1501,7 @@ export const messages: Record<string, string> = {
   // plan.go
   等待: 'Waiting',
   未启用寻路卡: 'Routing card inactive',
+  补给行动费后出发: 'Refuel before departure',
   '路径被占用或有障碍，无法抵达': 'Occupied or obstructed path. Cannot reach target',
   已到达目标: 'Destination reached',
   无管理者: 'No controller',

@@ -1,4 +1,4 @@
-import { ownerLabel, worldTitle, cardTitle, cardTextIsCustom } from './i18n/display'
+import { ownerLabel, worldTitle, cardTitle, cardTextIsCustom, moduleStatus } from './i18n/display'
 import { local } from './language'
 import {
   ArrowRight,
@@ -31,7 +31,7 @@ import {
 import { ConfirmButton, RulePreview, IconButton, Pair, Tip, usePlay, XY, labelScope } from './context'
 import type { Panel } from './context'
 import type { Entity } from './types'
-import { eq, idx, owned, pad, tileValues, upper, explain, roomId, toLocal } from './types'
+import { eq, idx, owned, pad, tileValues, upper, explain, roomId, toLocal, hasFamily } from './types'
 
 export const lessons: { goal: string; title: string; body: string; action: string; panel: Panel }[] = [
   {
@@ -279,6 +279,19 @@ function Machine({ u }: { u: Entity }) {
             )}
           </div>
           {u.Cargo > 0 && <Pair label="随身余额中待交货物">{u.Cargo} credit</Pair>}
+          {u.Modules && (
+            <small className="module-status">
+              {!u.Fixed &&
+                local(
+                  `寻路 · ${moduleStatus(u.Modules.Route)}　`,
+                  `Routing · ${moduleStatus(u.Modules.Route)}　`,
+                )}
+              {local(
+                `视觉 · ${moduleStatus(u.Modules.Sight)} · ${u.Modules.Range} 格`,
+                `Sight · ${moduleStatus(u.Modules.Sight)} · ${u.Modules.Range} tiles`,
+              )}
+            </small>
+          )}
           <div className="next-task">
             <Route />
             <div>
@@ -302,6 +315,9 @@ function Machine({ u }: { u: Entity }) {
           )}
           {me && !u.Disabled && u.Level !== 'T1' && (
             <div className="row compact-actions">
+              {u.Kind === 'tower' && hasFamily(g, u, 'scan') && (
+                <button onClick={() => open('send')}>获取信息</button>
+              )}
               {u.Kind === 'wall' && (
                 <ConfirmButton
                   disabled={working || !g.Units[u.Home] || g.Units[u.Home].Disabled}

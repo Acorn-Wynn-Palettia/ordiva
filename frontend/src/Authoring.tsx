@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ConfirmButton, FilePicker, Field, Tip, usePlay } from './context'
 import { Clipboard } from './Dialogs'
 import { saveFile } from './net'
-import { cardPrompt } from './cardPrompt'
+import { canRevise, cardPrompt } from './cardPrompt'
 import { cardText, completeCard, normalize, sealProvider, secureProvider, unlockProvider } from './provider'
 import type { Provider } from './provider'
 import type { Entity, Result } from './types'
@@ -46,9 +46,14 @@ export function Authoring({ actor, mode, onResult }: Props) {
   const canSubmit = !busy && !receiptPending
   const a = actor.Authoring
   if (!a) return <Tip>当前实体不支持自建策略，请选择可用的移动单位、哨塔或生产点。</Tip>
-  const choices = Object.values(g.Cards).filter((c) => a.Families.includes(c.Family))
+  const choices = Object.values(g.Cards).filter((c) => canRevise(a, c))
   const base = choices.find((c) => c.ID === version)
   const prompt = cardPrompt(g, actor, goal, base)
+  const hint = a.Families.includes('factory')
+    ? '例如，自动再生产后保留 50 信用币'
+    : actor.Fixed
+      ? '例如，哨塔有余额时扩大视距'
+      : '例如，携带 30 时回运，产点空了就提前返回'
   const external = mode === 'external'
   const vault = restoring || stored
   const lock = () => {
@@ -116,7 +121,9 @@ export function Authoring({ actor, mode, onResult }: Props) {
     tell('')
     try {
       if (!external && (!config || g.Me.Token < g.Config.GenFee)) return
-      const payload = external ? cardText(draft, [prompt]) : await completeCard(config!, prompt, controller.signal)
+      const payload = external
+        ? cardText(draft, [prompt])
+        : await completeCard(config!, prompt, controller.signal)
       if (controller.signal.aborted) return
       const result = await run({
         Op: external ? 'import' : 'generate',
@@ -151,7 +158,7 @@ export function Authoring({ actor, mode, onResult }: Props) {
             maxLength={600}
             value={goal}
             onChange={(e) => request(e.target.value)}
-            placeholder="例如，携带 30 时回运，产点空了就提前返回"
+            placeholder={hint}
           />
         </Field>
         <details open={external}>

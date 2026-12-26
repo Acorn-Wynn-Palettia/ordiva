@@ -214,7 +214,7 @@ func (w *World) Command(player string, c Command, admin bool) Result {
 			if !w.In(c.At) {
 				return No("目标越界")
 			}
-			if !w.Has(e, "route") || c.Mode == "break" && !w.Has(e, "break") || c.Mode == "attack" && !w.Has(e, "strike") || c.Mode == "invade" && !w.Has(e, "drop") {
+			if !w.canRoute(e, c.Mode) || c.Mode == "break" && !w.Has(e, "break") || c.Mode == "attack" && !w.Has(e, "strike") || c.Mode == "invade" && !w.Has(e, "drop") {
 				return No("请装载寻路及相应行动卡")
 			}
 			if c.Mode == "attack" || c.Mode == "invade" {

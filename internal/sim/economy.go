@@ -271,7 +271,7 @@ func (w *World) transfer(i Intent) Result {
 			if home == nil {
 				return w.Reject(i, "尚未绑定交付点")
 			}
-			route := w.Route(e.At, home.At, 1)
+			route := w.plannedRoute(e, e.At, home.At, 1)
 			if route == nil || next[Money] <= (len(route)+2)*fee {
 				return w.Reject(i, "回程不通或无法预留交付和下次取货费")
 			}

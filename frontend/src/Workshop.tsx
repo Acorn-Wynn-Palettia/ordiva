@@ -197,6 +197,14 @@ function Production() {
           ))}
         </div>
       ) : null}
+      {custom && !fixed && (
+        <Tip>
+          {local(
+            '采集和运输自带往返寻路。自由行进需另选寻路卡。视觉卡将侦察范围扩至 5 格，仍受岩石和墙体遮挡。',
+            'Gather and haul include trip routing. Add a routing card for free navigation. Sight extends scouting to 5 tiles, subject to rocks and walls.',
+          )}
+        </Tip>
+      )}
       <details className="well">
         <summary>
           装载 {ids.length} 份策略 · {ids.map((id) => g.Cards[id]?.Name).join('、')}
@@ -380,6 +388,12 @@ function Resources() {
 }
 function CardInfo({ c }: { c: Card }) {
   const { g } = usePlay()
+  const w = c.When
+  const aboveTarget =
+    c.Family === 'return' &&
+    w.Field === 'cargo' &&
+    ['ge', 'gt', 'eq'].includes(w.Op) &&
+    (w.N ?? 0) + (w.Op === 'gt' ? 1 : 0) > c.Amount
   return (
     <div className="well">
       <h3>
@@ -389,11 +403,41 @@ function CardInfo({ c }: { c: Card }) {
         </span>
       </h3>
       <p translate={cardTextIsCustom(c) ? 'no' : undefined}>{c.Desc}</p>
+      {c.Owner && g.Cards[c.Family] && (
+        <Pair label={local('实际行为', 'Card behavior')}>{cardTitle(g.Cards[c.Family])}</Pair>
+      )}
+      {c.Family === 'return' && <Pair label={local('回运目标量', 'Cargo target')}>{c.Amount}</Pair>}
+      {c.Family === 'gather' && <Pair label={local('单次采集上限', 'Collection limit')}>{c.Amount}</Pair>}
+      {c.Family === 'factory' && <Pair label={local('再生产保留额', 'Production reserve')}>{c.Amount}</Pair>}
       <Pair label="触发条件">{explain(c.When)}</Pair>
+      {aboveTarget && (
+        <p className="warn" role="status">
+          {local(
+            '自动采集达到目标量就会停止，无法达到这个回运条件。请核对目标量和触发条件。',
+            'Automatic collection stops at the cargo target before this condition can trigger. Check the target and the trigger.',
+          )}
+        </p>
+      )}
       <Pair label="适用范围">
         {c.Scope} · {c.Owner ? g.Seats[c.Owner] : '通用'}
       </Pair>
       <Pair label="引用">{c.Uses?.map((k) => g.Cards[k]?.Name).join('、') || '无'}</Pair>
+      {c.Family === 'route' && (
+        <Tip>
+          {local(
+            '独立寻路支持自由行进和靠近攻击或破障目标。装载后以该卡条件为准，条件未满足时，引用的寻路也会暂停。',
+            'Direct routing allows navigation and approaching attack or clearing targets. Its condition also controls routing borrowed by other cards.',
+          )}
+        </Tip>
+      )}
+      {c.Family === 'sight' && (
+        <Tip>
+          {local(
+            '基础视距 2 格。攻击可在射程内索敌。独立视觉生效时移动单位为 5 格、哨塔为 6 格，条件不满足时回到 2 格。可在图层中查看所选单位视野。',
+            'Base sight is 2 tiles. Weapons can spot targets within reach. Direct sight grants 5 tiles on mobile units and 6 on towers, falling back to 2 when inactive. See Selected unit sight in Layers.',
+          )}
+        </Tip>
+      )}
       <Pair label="装载费 / 运行费">{g.Config.LoadFee} / 0 Chip</Pair>
       <Tip>实际行动逐次另付 {g.Config.Fee} credit。装载新版本将替换同类旧版。</Tip>
       {g.View.Debug && <RulePreview key={c.ID} card={c} />}
@@ -558,10 +602,12 @@ function Cards() {
   )
 }
 function Dispatch() {
-  const { g, unit, run, choose, working, open, guide } = usePlay()
-  const actors = owned(g).filter((e) => e.Level === 'T2' && !e.Fixed)
+  const { g, unit, run, choose, working, open, guide, select, inspect } = usePlay()
+  const actors = owned(g).filter(
+    (e) => e.Level === 'T2' && (!e.Fixed || (e.Kind === 'tower' && hasFamily(g, e, 'scan'))),
+  )
   const [id, set] = useState(actors.find((e) => e.ID === unit?.ID)?.ID || actors[0]?.ID || '')
-  const [mode, change] = useState(guide === 4 ? 'break' : 'navigate')
+  const [action, change] = useState(guide === 4 ? 'break' : 'navigate')
   const [p, place] = useState<Pos>()
   const [target, aim] = useState('')
   const [item, material] = useState('credit'),
@@ -577,6 +623,7 @@ function Dispatch() {
         </button>
       </>
     )
+  const mode = e.Fixed ? 'scan' : action
   const actions: Record<string, string> = {
     navigate: '行进',
     source: '产点',
@@ -590,6 +637,9 @@ function Dispatch() {
     guard: '护卫',
   }
   const direct = ['collect', 'deposit', 'withdraw', 'scan'].includes(mode)
+  const fee = ['scan', 'source'].includes(mode)
+    ? 0
+    : g.Config.Fee + (mode === 'guard' && !e.Intercept && !e.Maintained ? g.Config.Upkeep : 0)
   const goalMode = ['deposit', 'withdraw', 'attack', 'invade'].includes(mode)
   const targets = Object.values(g.Units).filter(
     (u) =>
@@ -656,32 +706,37 @@ function Dispatch() {
         id={id}
         set={(v) => {
           set(v)
+          select(g.Units[v].At, v, inspect)
+          report(undefined)
+          material('credit')
           place(undefined)
           aim('')
         }}
       />
       <div className="chips">
-        {Object.entries(actions).map(([key, label]) => (
-          <button
-            className={mode === key ? 'selected' : ''}
-            key={key}
-            onClick={() => {
-              change(key)
-              report(undefined)
-              aim('')
-              place(undefined)
-              material('credit')
-            }}
-          >
-            {label}
-          </button>
-        ))}
+        {Object.entries(actions)
+          .filter(([key]) => !e.Fixed || key === 'scan')
+          .map(([key, label]) => (
+            <button
+              className={mode === key ? 'selected' : ''}
+              key={key}
+              onClick={() => {
+                change(key)
+                report(undefined)
+                aim('')
+                place(undefined)
+                material('credit')
+              }}
+            >
+              {label}
+            </button>
+          ))}
       </div>
       <div className="well">
         <Pair label="随身">{stock(e.Bag)}</Pair>
         <Pair label="最近状态">{e.Why || e.Hint}</Pair>
         <Pair label="所在格">{coordinates(g, e.At)}</Pair>
-        <Pair label="每次成功动作">{g.Config.Fee} credit</Pair>
+        <Pair label="每次成功动作">{fee} credit</Pair>
       </div>
       {goalMode && (
         <Field label="目标">
@@ -702,7 +757,12 @@ function Dispatch() {
               ? g.Units[target]?.Name || '目标已离场'
               : coordinates(g, mode === 'deposit' ? e.At : location)}
           </span>
-          <button onClick={() => choose('点选地图上的行动目标', chooseGoal)}>
+          <button
+            onClick={() => {
+              if (unit?.ID !== e.ID) select(e.At, e.ID, inspect)
+              choose('点选地图上的行动目标', chooseGoal)
+            }}
+          >
             <MapPin />
             地图选目标
           </button>
@@ -745,9 +805,27 @@ function Dispatch() {
         <Tip>需要寻路和破障策略。选择岩石或敌方城墙，单位会靠近并逐步破障。己方城墙可在检查器中拆除。</Tip>
       )}
       {mode === 'source' && <Tip>从负熵点中选定路线。换产点只影响此单位。</Tip>}
+      {['navigate', 'attack', 'break'].includes(mode) && e.Modules && e.Modules.Route !== 'direct' && (
+        <Tip>
+          {e.Modules.Route === 'inactive'
+            ? local('当前寻路卡的触发条件未满足。', 'The routing condition is not met.')
+            : local(
+                '请在「策略」中为该单位装载独立寻路卡。采运自带的寻路只负责往返。',
+                'Load a routing card in Cards for this order. Hauler routing covers collection and delivery only.',
+              )}
+        </Tip>
+      )}
+      {mode === 'scan' && e.Modules && (
+        <Tip>
+          {local(
+            `本机视距 ${e.Modules.Range} 格。只能扫描本机实际可见的格子，其他单位提供的视野不计入。`,
+            `This unit has a sight range of ${e.Modules.Range}. Scanning requires its own line of sight, even on a shared map.`,
+          )}
+        </Tip>
+      )}
       <Feedback value={result} />
       <div className="row wrap">
-        <button onClick={() => run({ Op: 'assign', Mode: 'auto', Actor: id })}>恢复自动</button>
+        {!e.Fixed && <button onClick={() => run({ Op: 'assign', Mode: 'auto', Actor: id })}>恢复自动</button>}
         <button
           className="primary flex"
           disabled={working || invalid || (goalMode && mode !== 'deposit' && !target)}
