@@ -54,6 +54,41 @@ def depot(c):
     print("Bank 0→8→4, carrier 18→7→6, tower supplied 4 and fired 4, distant withdrawal refused")
 
 
+def assembly(c):
+    c.create("独立练习")
+    c.click("第3课 组装新策略", c.page.locator(".coach"))
+    c.click("自由组装")
+    summary = c.dialog.locator("details summary")
+    preset = "装载 2 份策略 · 采集、运输"
+    # Lesson three opens the card picker, but the first build is still a
+    # preset until the player edits it. Do not reselect the model first.
+    expect(c.dialog.locator(".chips .selected span")).to_have_text(["采集", "运输"])
+    expect(summary).to_have_text(preset)
+    assert c.action("生产采运机")["Chip"] == 4
+    c.close_dialog()
+    first = c.report("first-preset")["Game"]
+    assert first["Units"]["u1"]["Cards"] == ["gather", "return"]
+    assert first["Lessons"][1:3] == [True, False]
+
+    c.click("生产")
+    expect(summary).to_have_text(preset)
+    c.click(re.compile(r"^工程机\s*\d+ 耐久"), c.dialog)
+    expect(summary).to_have_text("装载 3 份策略 · 寻路、破障、获取信息")
+    c.click(re.compile(r"^采运机\s*\d+ 耐久"), c.dialog)
+    expect(summary).to_have_text(preset)
+    c.click("寻路 v1")
+    c.switch("自选已生成的策略卡", False)
+    expect(summary).to_have_text(preset)
+    c.switch("自选已生成的策略卡", True)
+    expect(summary).to_have_text("装载 3 份策略 · 采集、运输、寻路")
+    assert c.action("生产采运机")["Chip"] == 6
+    c.close_dialog()
+    custom = c.report("edited-preset")["Game"]
+    assert custom["Units"]["u2"]["Cards"] == ["gather", "return", "route"]
+    assert custom["Lessons"][1:3] == [True, True]
+    print("Lesson three starts with the hauler blueprint and charges only for the chosen cards")
+
+
 def factory(c):
     c.create("独立练习")
     c.click("生产")
@@ -188,7 +223,7 @@ def all_goals(c):
 if __name__ == "__main__":
     with suite() as (browser, directory), host(directory) as (app, launcher):
         client = Client(browser, launcher.read_text()).startup()
-        for case in (depot, factory, scout, all_goals):
+        for case in (depot, assembly, factory, scout, all_goals):
             case(client)
         client.end(app)
         client.finish()

@@ -4,6 +4,10 @@
 
 [项目首页](README.md) · [更新日志](CHANGELOG.md) · [玩家手册](docs/PLAY.md) · [试验参数与决策](docs/DECISIONS.md)
 
+## 近期复验 · 2026-12-26
+
+- [x] 第三课首次打开、切换机型返回、重开窗口均使用本机型卡组。直接生产采运机扣 4 Chip，加选寻路扣 6 Chip。见 [assembly](tests/gui_logistics.py)。
+
 ## 任务书核查 · 2026-12-23
 
 对照[任务书 v1.2.0](docs/specification.md)核查 [`043ad2b`](https://github.com/Teorainn/ordiva/commit/043ad2b3477b9c0a01a268234abe602bcac29fbe)。与游戏基线 `79ba06d` 相比仅文档有变化。以下按影响列出 17 项问题，另列 2 项待明确的规则。修复前先将对应场景补成回归用例。

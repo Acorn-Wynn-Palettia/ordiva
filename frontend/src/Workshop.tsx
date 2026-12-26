@@ -93,17 +93,15 @@ function Production() {
   const bases = owned(g).filter((e) => e.Level === 'T3' && !e.Disabled)
   const [base, setBase] = useState(home?.ID || '')
   const [kind, change] = useState(guide === 6 ? 'wall' : guide === 4 ? 'worker' : 'courier')
+  const plan = g.Plans.find((b) => b.Kind === kind)!
   const [custom, modify] = useState(guide === 2)
-  const [chosen, setChosen] = useState<string[]>(() =>
-    guide === 2 ? ['route', 'break'] : (g.Plans.find((p) => p.Kind === kind)?.Cards ?? []),
-  )
+  const [chosen, setChosen] = useState(plan.Cards)
   const [position, place] = useState<Pos>()
   const [amount, fuel] = useState(0)
   const [result, report] = useState<Result>()
   const h = bases.find((e) => e.ID === base) || bases[0]
   if (!h) return <Blocked />
   const fixed = ['wall', 'tower', 'bank'].includes(kind)
-  const plan = g.Plans.find((b) => b.Kind === kind)!
   const options = pickable(g, h, fixed)
   const pos = position || options[0]
   const ids = custom && !fixed ? chosen : plan.Cards
