@@ -4,6 +4,13 @@
 
 [项目首页](README.md) · [更新日志](CHANGELOG.md) · [玩家手册](docs/PLAY.md) · [试验参数与决策](docs/DECISIONS.md)
 
+## 服务卡试验 · 2026-12-29
+
+- [x] 验证 MAIN、STATIC、动态 OWNER、固定坐标、跨卡替换和断线，覆盖同席 T1 信标、T2 采运机、T3 服务和 T4 结算。见[引擎用例](internal/sim/services_test.go)。
+- [x] 浏览器实际编排、试跑、装载、调整单机参数和导入。复验相同世界的逐条轨迹、竞争交付与拨付、跨步补偿、同号重试、SQLite 重启和 Web 刷新。见[服务卡回归](tests/gui_services.py)和[静态版回归](tests/web.py)。
+- [ ] 新格式的真实模型输出质量尚待授权后单独验证。记录输入长度、有效登记率、是否只改指定参数和实际行动。现有 `card-1` 的推理证据不适用于 `card-2`。
+- [ ] 通过试玩评估端口复用、换装断线与固定地址跨地图的可理解性。跨席公开服务、替他人付款、独立退款凭据和其他世界端口仍待设计决定。
+
 ## 近期复验 · 2026-12-26
 
 - [x] 第三课首次打开、切换机型返回、重开窗口均使用本机型卡组。直接生产采运机扣 4 Chip，加选寻路扣 6 Chip。见 [assembly](tests/gui_logistics.py)。
@@ -41,7 +48,7 @@
 - [ ] **补齐争格失败提示的英文翻译**（§2.4、§3.2）。双人联机开启争格演练，初始 Credit 设为 100。英文界面出现中文「争格演练无法生产先锋机」和英文缺款原因。[错误组合](internal/sim/crossing.go#L36)和[翻译模板](frontend/src/i18n/messages.ts#L1431)须覆盖整句。补测面板内切换中英文，均应显示还缺 2 Credit。
 - [x] **补全制卡提示中的破障说明**（§1.4、§4.2）。个人 API 和异地导出共用的[双语提示](frontend/src/cardPrompt.ts)说明 `break` 可破坏相邻岩石或敌墙，己方城墙只能由原生产点拆除。
 - [ ] **对结构错误的请求返回 HTTP 400**（§5.1–5.2）。本地已授权的 `POST /api/action` 传入 `null`、空对象或 `Cmd: null`，[处理器](internal/host/http.go#L24)返回 200 且 `OK=false`。结构错误应返回 400 且无世界变更。补测合法请求的业务拒绝仍为 200 且 `OK=false`。
-- [ ] **恢复本地验收证据汇总**（§2.5、§3.1–3.3）。运行 `python3 scripts/evidence.py`，脚本[导入](scripts/evidence.py#L9)了 [`package.py`](scripts/package.py) 已移除的 `DIST`，启动即失败。对齐当前产物名、证据目录和九组浏览器用例清单，验证可从隔离输出生成脱敏索引与摘要，缺失证据明确报错。证据包仅在云端留存。
+- [ ] **恢复本地验收证据汇总**（§2.5、§3.1–3.3）。运行 `python3 scripts/evidence.py`，脚本[导入](scripts/evidence.py#L9)了 [`package.py`](scripts/package.py) 已移除的 `DIST`，启动即失败。对齐当前产物名、证据目录和十组浏览器用例清单，验证可从隔离输出生成脱敏索引与摘要，缺失证据明确报错。证据包仅在云端留存。
 
 ### 两项规则需要明确
 
