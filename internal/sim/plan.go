@@ -296,6 +296,12 @@ func (w *World) Hint(e *Entity) string {
 		}
 		return Verb(o.Op) + " → " + o.At.String()
 	}
+	if e.Services != nil {
+		if e.Services.Mode == "STATIC" {
+			return "服务待命，收到请求时运行"
+		}
+		return "每步从服务端口 0 开始"
+	}
 	if e.Core() {
 		if e.Auto {
 			return "保留余额后自动再生产"

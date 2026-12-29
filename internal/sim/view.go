@@ -26,6 +26,7 @@ type UnitView struct {
 	Hint        string
 	Path        []Pos            `json:",omitempty"`
 	Authoring   *CardPermissions `json:",omitempty"`
+	FlowFields  []string         `json:",omitempty"`
 	Modules     *ModuleView      `json:",omitempty"`
 }
 
@@ -235,9 +236,25 @@ func (w *World) View(v Viewer) View {
 			continue
 		}
 		u := UnitView{Entity: *e, VisibleInfo: own || v.Intel}
+		if !own {
+			u.Services = nil
+		}
+		if own && w.ClockHidden && u.Services != nil {
+			s := *u.Services
+			s.Run = nil
+			if s.Last != nil {
+				r := *s.Last
+				r.Tick = 0
+				s.Last = &r
+			}
+			u.Services = &s
+		}
 		u.KnownBlocks = nil // Route memory is not a map reveal.
 		if own {
 			u.Authoring = w.cardPermissions(e)
+			if w.supportsFlow(e) {
+				u.FlowFields = w.flowFields(e.Level, false)
+			}
 			if e.Active() && e.T2() && (!e.Fixed || e.Kind == "tower") {
 				m := &ModuleView{Route: w.module(e, "route"), Sight: w.module(e, "sight"), Range: w.Range(e)}
 				w.observe(e, func(p Pos) { m.Visible = append(m.Visible, w.Index(p)) })
@@ -252,7 +269,7 @@ func (w *World) View(v Viewer) View {
 					u.Bag[k], _ = w.Read(k, e.Bag, w.Tick)
 				}
 			}
-			if own && !e.Hold && w.canFollowRoute(e) {
+			if own && (e.Services == nil || e.Order != nil) && !e.Hold && w.canFollowRoute(e) {
 				dest, radius := e.Source, 0
 				returning := e.Returning || e.Cargo > 0 && e.At == e.Source && w.Has(e, "haul")
 				if returning {

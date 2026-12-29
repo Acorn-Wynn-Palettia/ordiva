@@ -382,6 +382,9 @@ func (s *Server) Act(key string, r Request) sim.Result {
 		if c.Op == "trial" && !u.Debug {
 			return sim.No("需要调试权限")
 		}
+		if c.Op == "previewFlow" && (!a.World.Sandbox() || a.World.ClockHidden || !a.World.Units[c.Actor].Owns(u.Player)) {
+			return sim.No("该信息已不可读")
+		}
 		result := prev.Result
 		if final, ok := a.World.Results[u.Player+"_"+r.ID]; ok {
 			result = final

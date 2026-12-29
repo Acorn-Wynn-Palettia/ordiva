@@ -141,6 +141,7 @@ type Room struct {
 	Overrides  map[int]string `json:",omitempty"`
 }
 type Entity struct {
+	Services                               *Services `json:",omitempty"`
 	ID, Name, Kind, Level, Owner, Home     string
 	At, Source, Destination                Pos
 	Bag                                    Stock
@@ -174,6 +175,7 @@ type Event struct {
 	Before, After, OtherBefore, OtherAfter              Stock `json:",omitempty"`
 }
 type Result struct {
+	Preview                *FlowRun `json:",omitempty"`
 	OK                     bool
 	Message                string
 	ID, Card, Request      string `json:",omitempty"`
@@ -199,6 +201,7 @@ type Command struct {
 type Intent struct {
 	Player, Rule string
 	Cmd          Command
+	flow         *flowAction
 }
 type Binding struct {
 	ID, Rule string
@@ -328,6 +331,9 @@ func (w *World) Reject(i Intent, reason string) Result {
 var verbs = map[string]string{"move": "移动", "navigate": "寻路", "collect": "采集", "deposit": "交付", "withdraw": "取货", "attack": "攻击", "break": "破障", "dismantle": "拆除", "invade": "投放", "produce": "生产", "craft": "制造", "load": "装载", "defense": "布防", "supply": "补给", "scan": "获取信息", "regulate": "房间指令", "harvest": "回运", "guard": "护卫", "assign": "指派", "register": "登记", "registerRecipe": "配方", "install": "装载", "generate": "生成", "import": "导入", "publish": "发布", "bind": "绑定", "write": "局部干预"}
 
 func Verb(op string) string {
+	if op == "compose" {
+		return "编排"
+	}
 	if v := verbs[op]; v != "" {
 		return v
 	}

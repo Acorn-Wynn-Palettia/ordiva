@@ -155,7 +155,7 @@ func (w *World) registerCandidate(i Intent) Result {
 	if !e.Owns(i.Player) || !e.Active() || c.Draft != nil || c.Goal != "" || c.Source != "" || c.Fault != "" {
 		return No("请选择可用的本方实体并仅提交卡片数据")
 	}
-	draft, err := parseCandidate(c.Payload, w.cardPermissions(e))
+	draft, err := w.decodeCandidate(e, c.Payload)
 	if err != nil {
 		return w.Reject(i, err.Error())
 	}
@@ -164,6 +164,8 @@ func (w *World) registerCandidate(i Intent) Result {
 		draft.Source = "玩家 API"
 	} else if c.Op == "import" && c.Mode == "" {
 		draft.Source = "外部导入"
+	} else if c.Op == "compose" && c.Mode == "" && draft.Flow != nil {
+		draft.Source = "手工编排"
 	} else {
 		return No("不支持的卡片来源")
 	}
@@ -179,7 +181,7 @@ func (w *World) registerCandidate(i Intent) Result {
 		return w.Reject(i, err.Error())
 	}
 	res := w.publish(i, draft, generated)
-	if res.OK && !generated {
+	if res.OK && c.Op == "import" {
 		w.Players[i.Player].Imported++
 	}
 	return res

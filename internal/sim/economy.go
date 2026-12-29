@@ -298,7 +298,7 @@ func (w *World) transfer(i Intent) Result {
 	if c.Op == "deposit" && u != nil && u.Core() {
 		// On an automatic delivery any remainder was reserved for the next
 		// withdrawal. Do not count that same credit a second time as cargo.
-		if e.Returning && u.ID == e.Home && i.Rule != "manual" {
+		if e.Returning && u.ID == e.Home && i.Rule != "manual" && i.flow == nil {
 			e.Cargo = 0
 		}
 		e.Returning = false

@@ -128,6 +128,12 @@ func (w *World) nextEvent() int {
 	// A passive observer keeps an area visible, without forcing decisions every tick.
 	// Skip only when no bound actor can make a decision before the next deadline.
 	for _, e := range w.Units {
+		if e.Services != nil && e.Order == nil {
+			if e.Active() && !e.Hold && e.Services.Mode == "MAIN" {
+				return w.Tick + 1
+			}
+			continue
+		}
 		if e.Active() && !e.Hold && (e.Order != nil || e.T2() && (!e.Fixed || e.Kind == "tower") || e.Core() && e.Auto) {
 			return w.Tick + 1
 		}
@@ -181,14 +187,29 @@ func (w *World) rank(id string) int {
 	return 5
 }
 
-// Resolve intentions in one deterministic order, independent of network arrival.
-// A failed move never preemptively reserves its target.
-func (w *World) resolve(intents []Intent) {
+func (w *World) actorOrder() map[string]int {
 	ids := Keys(w.Units)
 	order := map[string]int{}
 	for j, id := range ids {
 		order[id] = (j + (w.Tick+int(w.Spec.Seed%997)+997)%len(ids)) % len(ids)
 	}
+	return order
+}
+func (w *World) sortActors(ids []string) {
+	order := w.actorOrder()
+	sort.Slice(ids, func(a, b int) bool {
+		i, j := ids[a], ids[b]
+		if w.rank(i) != w.rank(j) {
+			return w.rank(i) < w.rank(j)
+		}
+		return order[i] < order[j]
+	})
+}
+
+// Resolve intentions in one deterministic order, independent of network arrival.
+// A failed move never preemptively reserves its target.
+func (w *World) resolve(intents []Intent) {
+	order := w.actorOrder()
 	sort.SliceStable(intents, func(a, b int) bool {
 		i, j := intents[a], intents[b]
 		if stage(i) != stage(j) {
@@ -206,11 +227,15 @@ func (w *World) resolve(intents []Intent) {
 	for _, i := range intents {
 		u := w.Units[i.Cmd.Actor]
 		if !u.Active() || !u.Owns(i.Player) {
-			w.Reject(i, "执行者已失能或不属于本身份，订单取消")
+			w.finishService(i, w.Reject(i, "执行者已失能或不属于本身份，订单取消"))
 			continue
 		}
 		if u.T2() && u.SpawnTick >= w.Tick {
-			w.Reject(i, "新单位下一步才能行动")
+			w.finishService(i, w.Reject(i, "新单位下一步才能行动"))
+			continue
+		}
+		if i.flow != nil && !w.checkServiceAction(i, u) {
+			w.finishService(i, w.Reject(i, "服务行动已失去授权、目标或预留余额"))
 			continue
 		}
 		c := i.Cmd
@@ -248,6 +273,7 @@ func (w *World) resolve(intents []Intent) {
 		default:
 			result = w.Reject(i, "未知动作")
 		}
+		w.finishService(i, result)
 		if u.Order != nil {
 			cleared := u.Order.Op == "break" && result.OK && c.Op == "break" && c.At == u.Order.At &&
 				!w.obstacle(u, u.Order.At, u.Order.Target)
@@ -267,15 +293,24 @@ func (w *World) Step() {
 	for _, i := range intents {
 		busy[i.Cmd.Actor] = true
 	}
+	var roots []string
 	for _, id := range Keys(w.Units) {
 		e := w.Units[id]
 		if busy[id] || !e.Active() || e.Hold || e.SpawnTick >= w.Tick {
 			continue
 		}
+		if e.Services != nil && e.Order == nil {
+			if e.Services.Mode == "MAIN" {
+				roots = append(roots, id)
+			}
+			continue
+		}
 		if i, ok := w.plan(e); ok {
 			intents = append(intents, i)
+			busy[id] = true
 		}
 	}
+	w.runServices(roots, busy, &intents)
 	w.resolve(intents)
 	w.forgetClearedBlocks()
 	w.recordCrossing()
@@ -293,10 +328,11 @@ func (w *World) Step() {
 func (w *World) unload(i Intent) Result {
 	e := w.Units[i.Cmd.Actor]
 	id := i.Cmd.Card
-	if !e.T2() && !e.Core() || !slices.Contains(e.Cards, id) || isFixed(e.Kind) || w.Cards[id].Family == "base" {
+	if !e.T2() && !e.Core() && !(w.supportsFlow(e) && w.Cards[id].Flow != nil) || !slices.Contains(e.Cards, id) || isFixed(e.Kind) || w.Cards[id].Family == "base" {
 		return w.Reject(i, "此卡未装载或属于固定预设")
 	}
 	e.Cards = slices.DeleteFunc(e.Cards, func(s string) bool { return s == id })
+	e.Services, _ = w.rewire(e, e.Cards, nil, false)
 	if !w.Has(e, "lock") {
 		e.Block = false
 	}

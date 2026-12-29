@@ -67,7 +67,7 @@ func (w *World) Command(player string, c Command, admin bool) Result {
 			u.Order = &Command{Op: "invade", Target: w.Core(0).ID, At: w.Core(0).At}
 			return Yes("已启动本房攻防训练，训练机正在接近本体")
 		case "trial":
-			if c.Draft == nil || !w.Units[c.Actor].Owns(player) || !w.Units[c.Actor].Active() {
+			if c.Draft == nil || c.Draft.Flow != nil || !w.Units[c.Actor].Owns(player) || !w.Units[c.Actor].Active() {
 				return No("请选择兼容的本方实体")
 			}
 			trial := w.Clone()
@@ -86,7 +86,7 @@ func (w *World) Command(player string, c Command, admin bool) Result {
 			trial.Advance(trial.Tick+8, false)
 			return Yes(fmt.Sprintf("隔离试跑 8 步 · %s %s · 余额 %d · %s", entity.Name, entity.At, entity.Bag[Money], entity.Why))
 		case "publish":
-			if c.Draft == nil {
+			if c.Draft == nil || c.Draft.Flow != nil {
 				return No("缺少预设")
 			}
 			draft := *c.Draft
@@ -181,7 +181,11 @@ func (w *World) Command(player string, c Command, admin bool) Result {
 		}
 		w.Recipes[r.Name] = r
 		return Yes(fmt.Sprintf("配方已登记，价值 %d → %d（百分之一 credit）", in, out))
-	case "generate", "import":
+	case "configure", "parameters":
+		return w.configureServices(e, c)
+	case "previewFlow":
+		return w.previewFlow(i)
+	case "generate", "import", "compose":
 		if c.Op == "generate" && c.Mode == "mock" && c.Payload == "" {
 			return w.Generate(player, c, "mock", Mock)
 		}

@@ -87,9 +87,14 @@ func (w *World) produce(i Intent) Result {
 		return w.Reject(i, "制造后超过世界容量")
 	}
 	// Commit occupancy, material bill, initial balance and actual loads together.
+	services, err := w.rewire(&Entity{Level: "T2", Kind: b.Kind, Owner: p.ID}, c.Cards, c.Cards, false)
+	if err != nil {
+		return w.Reject(i, err.Error())
+	}
 	w.Counter++
 	id := fmt.Sprintf("u%d", w.Counter)
 	e := &Entity{ID: id, Owner: p.ID, Kind: b.Kind, Level: "T2", Name: fmt.Sprintf("%d 号%s", w.Counter, b.Name), Home: h.ID, Source: h.Source, Destination: h.At, At: c.At, Bag: bag, Value: b.Value, HP: b.HP, MaxHP: b.HP, Fixed: isFixed(b.Kind), SpawnTick: w.Tick, Cards: slices.Clone(c.Cards)}
+	e.Services = services
 	w.applySignal(e)
 	before := h.Bag
 	h.Bag = after

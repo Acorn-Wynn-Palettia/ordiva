@@ -198,7 +198,7 @@ func (w *World) addTarget(p Pos, armed bool) *Entity {
 	return e
 }
 func (w *World) Validate() error {
-	if w.RuleVersion != RulesVersion || w.DSLVersion != DSLVersion || w.Width < Side || w.Height < Side || w.Width%Side != 0 || w.Height%Side != 0 || len(w.Rooms) != w.Width*w.Height/(Side*Side) {
+	if w.RuleVersion != RulesVersion || (w.DSLVersion != DSLVersion && w.DSLVersion != flowFormat) || w.Width < Side || w.Height < Side || w.Width%Side != 0 || w.Height%Side != 0 || len(w.Rooms) != w.Width*w.Height/(Side*Side) {
 		return errors.New("规则版本或空间尺寸不匹配")
 	}
 	if w.Config.Period < 1 || w.Config.TickMS < 1 || w.Config.GrantEvery < 1 || w.Config.MaintainEvery < 1 || w.Config.Fee < 1 || w.Tick < 0 {
@@ -243,6 +243,9 @@ func (w *World) Validate() error {
 			if !ok || c.Scope != v.Level || (c.Owner != "" && v.Owner != c.Owner) {
 				return errors.New("卡片与实体不符")
 			}
+		}
+		if err := w.validateServices(v); err != nil {
+			return err
 		}
 		switch v.Level {
 		case "T2":
@@ -341,7 +344,7 @@ func (w *World) Validate() error {
 		}
 	}
 	for id, c := range w.Cards {
-		if id != c.ID || w.checkCard(c, c.Source == "预设", true, nil) != nil {
+		if id != c.ID || c.Flow != nil && w.DSLVersion != flowFormat || w.checkCard(c, c.Source == "预设", true, nil) != nil {
 			return fmt.Errorf("卡片不可用 · %s", id)
 		}
 	}

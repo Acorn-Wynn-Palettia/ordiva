@@ -20,6 +20,7 @@ type Expr struct {
 	Args  []Expr `json:",omitempty"`
 }
 type Card struct {
+	Flow                                             *Flow `json:",omitempty"`
 	ID, Name, Desc, Scope, Do, Source, Owner, Family string
 	Version                                          int
 	When                                             Expr
@@ -72,6 +73,12 @@ func (w *World) CheckCard(c Card, preset bool) error {
 func (w *World) checkCard(c Card, preset, stored bool, targetFields []string) error {
 	if c.ID == "" || len(c.ID) > 96 || c.Name == "" || len([]rune(c.Name)) > 48 || len(c.Desc) > 640 || c.Version < 1 || c.Amount < 0 || c.Amount > 1000000 || len(c.Uses) > 8 {
 		return errors.New("卡片元数据无效或超出限制")
+	}
+	if c.Flow != nil {
+		if preset {
+			return errFlow
+		}
+		return w.checkFlow(c, stored)
 	}
 	def, ok := Presets()[c.Family]
 	if !ok || c.Scope != def.Scope || c.Do != def.Do {
@@ -280,7 +287,7 @@ func (w *World) loadCost(player, scope, kind string, cards []string) (int, error
 		if !ok || c.Scope != scope || c.Owner != "" && c.Owner != player || seen[c.Family] {
 			return 0, errors.New("重复的策略或卡片权限、作用域不匹配")
 		}
-		if kind == "wall" && c.Do != "wall" || kind == "bank" && c.Do != "storage" || kind == "tower" && !slices.Contains([]string{"sight", "strike", "scan", "shield"}, c.Do) || !isFixed(kind) && (c.Do == "wall" || c.Do == "storage") {
+		if c.Flow != nil && isFixed(kind) || kind == "wall" && c.Do != "wall" || kind == "bank" && c.Do != "storage" || kind == "tower" && !slices.Contains([]string{"sight", "strike", "scan", "shield"}, c.Do) || !isFixed(kind) && (c.Do == "wall" || c.Do == "storage") {
 			return 0, errors.New("固定属性不允许这张卡")
 		}
 		if c.Owner != "" {
@@ -313,7 +320,7 @@ func (p *Player) payLoad(chips, n int) {
 func (w *World) load(i Intent) Result {
 	e := w.Units[i.Cmd.Actor]
 	p := w.Players[i.Player]
-	if !e.Active() || !e.Owns(i.Player) || p == nil || !e.T2() && !e.Core() {
+	if !e.Active() || !e.Owns(i.Player) || p == nil || !e.T2() && !e.Core() && !w.supportsFlow(e) {
 		return w.Reject(i, "当前实体不可操作")
 	}
 	add := i.Cmd.Cards
@@ -325,6 +332,9 @@ func (w *World) load(i Intent) Result {
 		return w.Reject(i, err.Error())
 	}
 	for _, id := range add {
+		if e.Level == "T1" && w.Cards[id].Flow == nil {
+			return w.Reject(i, errAccess.Error())
+		}
 		if slices.Contains(e.Cards, id) {
 			return w.Reject(i, "已在此实体装载，未重复收费")
 		}
@@ -336,8 +346,13 @@ func (w *World) load(i Intent) Result {
 	if p.Chip < cost {
 		return w.Reject(i, "Chip 不足，未装载")
 	}
+	services, err := w.rewire(e, combined, add, i.Cmd.Mode == "replace")
+	if err != nil {
+		return w.Reject(i, err.Error())
+	}
 	p.payLoad(cost, len(add))
 	e.Cards = combined
+	e.Services = services
 	return w.logActor(Event{OK: true, Actor: e.ID, Request: i.Cmd.Request, Action: "装载", Rule: cardsLabel(add), Chip: cost, Reason: fmt.Sprintf("装载 %d 份，下一步使用新版本", len(add))})
 }
 
@@ -502,6 +517,9 @@ func (w *World) publish(i Intent, draft Card, paid bool) Result {
 		p.Generated++
 	}
 	w.Cards[draft.ID] = draft
+	if draft.Flow != nil {
+		w.DSLVersion = flowFormat
+	}
 	res := w.logActor(Event{Actor: i.Cmd.Actor, Owner: i.Player, Action: Verb(i.Cmd.Op), Rule: draft.ID, OK: true, Request: i.Cmd.Request, Token: fee, Reason: fmt.Sprintf("%s · %s v%d 已校验并保存", draft.Source, draft.Name, draft.Version)})
 	res.Card = draft.ID
 	if i.Cmd.Request != "" {
