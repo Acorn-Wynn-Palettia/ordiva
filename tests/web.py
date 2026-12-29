@@ -50,6 +50,30 @@ def web_cards(c):
         print("WebAssembly reloaded both cards, with exactly one synthetic generation and one load")
 
 
+def web_services(c):
+    # Browser-only builds must restore the actual entries and bindings from
+    # IndexedDB. No network Host or model participates in this scenario.
+    c.click("策略")
+    c.field("装载对象").select_option("u1")
+    c.click("编排服务卡")
+    c.field("从模板或原卡开始").select_option(label="新服务卡")
+    c.click("校验并登记")
+    c.click(re.compile("^装载服务卡"))
+    expect(c.dialog.locator(".service-settings")).to_contain_text("MAIN")
+    c.close_dialog()
+    c.page.reload()
+    c.startup()
+    c.click("推进一步")
+    expect(c.page.locator(".tick b")).to_have_text("0003")
+    g = c.report("web-services")["Game"]
+    u = g["Units"]["u1"]
+    assert g["DSLVersion"] == "card-2"
+    assert u["Services"]["Run"]["Value"] == u["Bag"]["credit"] == 8
+    assert g["Cards"][u["Services"]["Ports"]["0"]]["Flow"]["Entries"][0]["Port"] == 0
+    assert g["Me"]["Token"] == 7 and g["Me"]["Chip"] == 2
+    print("WebAssembly restored service entries, ports and MAIN dispatch after reload")
+
+
 def failed_wasm(browser, url):
     page = browser.new_page(locale="en-US")
     try:
@@ -102,6 +126,7 @@ if __name__ == "__main__":
             client.dialog.get_by_text("t0 ", exact=False).first.click()
             expect(page.locator(".tick b")).to_have_text("0000")
             web_cards(client)
+            web_services(client)
             client.click("设置与退出")
             client.click("保存并退出")
             client.click("确认", page.get_by_role("alertdialog"))

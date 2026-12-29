@@ -244,4 +244,4 @@ export function worldTitle(name: string): string {
 }
 // Custom names may coincide with a localized action or a DSL identifier.
 export const cardTitle = (card: Card) => (card.Owner && card.Source !== '模拟' ? card.Name : t(card.Name))
-export const cardTextIsCustom = (card: Card) => ['玩家 API', '外部导入'].includes(card.Source)
+export const cardTextIsCustom = (card: Card) => !!card.Flow || ['玩家 API', '外部导入'].includes(card.Source)

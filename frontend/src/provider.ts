@@ -1,3 +1,4 @@
+import { branches, opLabels, origin } from './flow'
 // This module has no dependency on the game transport. Only the card JSON
 // returned by completeCard can enter the ordinary game registration flow.
 export type Provider = { endpoint: string; model: string; key: string }
@@ -139,7 +140,60 @@ function memberCount(json: string) {
   return json.replace(/"(?:[^"\\]|\\.)*"/g, '').split(':').length - 1
 }
 
-export function cardText(raw: string, privateValues: string[] = []): string {
+function keys(o: Record<string, unknown>, ...allowed: string[]) {
+  return Object.keys(o).every((k) => allowed.includes(k))
+}
+const names = (v: unknown) =>
+  Array.isArray(v) && v.every((a) => typeof a === 'string' && /^[a-z][a-zA-Z0-9_]{0,23}$/.test(a))
+function stepsShape(raw: unknown, depth = 0): boolean {
+  if (depth > 5 || !Array.isArray(raw) || !raw.length) return false
+  return raw.every((s) => {
+    if (
+      !isObject(s) ||
+      typeof s.Op !== 'string' ||
+      !Object.hasOwn(opLabels(), s.Op) ||
+      !Array.isArray(s.Args) ||
+      !s.Args.every((a) => typeof a === 'string' && /^(?:-?\d{1,7}|[@$]?[a-z][a-zA-Z0-9_]{0,23})$/.test(a))
+    )
+      return false
+    if (s.As !== undefined && !names([s.As])) return false
+    if (s.Op === 'if')
+      return (
+        keys(s, 'Op', 'Args', ...branches) &&
+        branches.every((k) => (s[k] === undefined ? k !== 'Then' : stepsShape(s[k], depth + 1)))
+      )
+    if (s.Op === 'pos')
+      return (
+        keys(s, 'Op', 'Args', 'As', 'To', 'Port') &&
+        Number.isInteger(s.Port) &&
+        typeof s.To === 'string' &&
+        (['LOCAL', 'OWNER', origin].includes(s.To) || /^T[123]@-?\d{1,4},-?\d{1,4}$/.test(s.To))
+      )
+    return keys(s, 'Op', 'Args', 'As')
+  })
+}
+function flowShape(o: Record<string, unknown>) {
+  return (
+    keys(o, 'Format', 'Name', 'Desc', 'Params', 'Entries') &&
+    o.Format === 'card-2' &&
+    Array.isArray(o.Params) &&
+    o.Params.every(
+      (p) => isObject(p) && keys(p, 'Name', 'Value') && names([p.Name]) && Number.isInteger(p.Value),
+    ) &&
+    Array.isArray(o.Entries) &&
+    o.Entries.every(
+      (e) =>
+        isObject(e) &&
+        keys(e, 'Port', 'Inputs', 'Access', 'Steps', 'Offer') &&
+        Number.isInteger(e.Port) &&
+        names(e.Inputs) &&
+        (e.Access === 'local' || e.Access === 'team') &&
+        (e.Offer === undefined || e.Offer === 'receive' || e.Offer === 'fund') &&
+        stepsShape(e.Steps),
+    )
+  )
+}
+export function cardText(raw: string, privateValues: string[] = [], service = false): string {
   const text = raw
     .trim()
     .replace(/^```(?:json)?\s*\n([\s\S]*?)\n\s*```$/i, '$1')
@@ -155,11 +209,11 @@ export function cardText(raw: string, privateValues: string[] = []): string {
     if (
       !isObject(obj) ||
       Object.keys(obj).length !== 5 ||
-      typeof obj.Family !== 'string' ||
       typeof obj.Name !== 'string' ||
       typeof obj.Desc !== 'string' ||
-      typeof obj.Amount !== 'number' ||
-      !conditionShape(obj.When) ||
+      (service
+        ? !flowShape(obj)
+        : typeof obj.Family !== 'string' || typeof obj.Amount !== 'number' || !conditionShape(obj.When)) ||
       memberCount(text) !== memberCount(JSON.stringify(obj)) ||
       privateValues.some((s) => text.includes(s))
     )
@@ -170,7 +224,12 @@ export function cardText(raw: string, privateValues: string[] = []): string {
   }
 }
 
-export async function completeCard(settings: Provider, prompt: string, signal: AbortSignal): Promise<string> {
+export async function completeCard(
+  settings: Provider,
+  prompt: string,
+  signal: AbortSignal,
+  service = false,
+): Promise<string> {
   const p = normalize(settings)
   if (prompt.includes(p.key)) throw new Error('请勿在提示词中放入密钥')
   const controller = new AbortController()
@@ -200,7 +259,7 @@ export async function completeCard(settings: Provider, prompt: string, signal: A
     const response = JSON.parse(await limitedBody(res))
     const content = response?.choices?.[0]?.message?.content
     if (typeof content !== 'string' || !content.trim()) throw new ProviderError('模型没有返回可用的卡片内容')
-    return cardText(content, [p.key, p.endpoint, prompt])
+    return cardText(content, [p.key, p.endpoint, prompt], service)
   } catch (err) {
     if (err instanceof ProviderError) throw new Error(err.message)
     if (controller.signal.aborted) throw new Error('请求超时或已取消')

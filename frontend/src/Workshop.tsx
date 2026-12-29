@@ -2,6 +2,7 @@ import { local } from './language'
 import { t, cardTitle, cardTextIsCustom, coordinates, unitsLabel } from './i18n/display'
 import { useState } from 'react'
 import { Authoring } from './Authoring'
+import { FlowCard, FlowStudio, ServiceSettings } from './FlowCards'
 import PricePreview from './PricePreview'
 import {
   Boxes,
@@ -446,21 +447,31 @@ function CardInfo({ c }: { c: Card }) {
 }
 function Cards() {
   const { g, unit, home, guide, run, working, open } = usePlay()
-  const all = owned(g).filter((e) => ['T2', 'T3'].includes(e.Level))
+  const all = owned(g).filter((e) => ['T2', 'T3'].includes(e.Level) || e.FlowFields)
   const [id, set] = useState(selectOwn(g, unit)?.ID || home?.ID || '')
-  const [pane, show] = useState<'library' | 'mock' | 'external' | 'api'>(guide === 3 ? 'external' : 'library')
+  const [pane, show] = useState<'library' | 'mock' | 'external' | 'api' | 'flow'>(
+    guide === 3 ? 'external' : 'library',
+  )
+  const [source, edit] = useState('')
   const generated = pane === 'mock'
   const [selected, select] = useState('')
   const [customGoal, request] = useState<string>()
   const goal = customGoal ?? t('有 30 就交回生产点，来源空了时有货也先回来')
   const [result, report] = useState<Result>()
   const [fault, fail] = useState('')
-  const u = g.Units[id] || all[0]
+  const u = all.find((e) => e.ID === id) || all[0]
   if (!u) return <Blocked />
   const cards = Object.values(g.Cards)
-    .filter((c) => c.Scope === u.Level)
+    .filter(
+      (c) =>
+        c.Scope === u.Level && (u.Level !== 'T1' || !!c.Flow) && (!c.Flow || !u.Fixed || u.Level !== 'T2'),
+    )
     .sort((a, b) => b.Version - a.Version)
-  const c = cards.find((x) => x.ID === selected) || cards.find((x) => u.Cards?.includes(x.ID)) || cards[0]
+  const c =
+    cards.find((x) => x.ID === selected) ||
+    cards.find((x) => x.Flow && u.Cards?.includes(x.ID)) ||
+    cards.find((x) => u.Cards?.includes(x.ID)) ||
+    cards[0]
   const loaded = u.Cards?.includes(c?.ID),
     isBase = u.Level === 'T3'
   const generate = async () => {
@@ -476,6 +487,9 @@ function Cards() {
         set={(v) => {
           set(v)
           select('')
+          edit('')
+          if ((pane === 'flow' && !g.Units[v]?.FlowFields) || (pane === 'mock' && g.Units[v]?.Level === 'T1'))
+            show('library')
           report(undefined)
         }}
         label="装载对象"
@@ -484,24 +498,52 @@ function Cards() {
         {(
           [
             ['library', '已有策略'],
+            ['flow', local('编排服务卡', 'Compose')],
             ['api', '个人接口'],
             ['external', '异地导入'],
             ['mock', '模拟生成'],
           ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            className={pane === key ? 'selected' : ''}
-            onClick={() => {
-              show(key)
-              report(undefined)
-            }}
-          >
-            {label}
-          </button>
-        ))}
+        )
+          .filter(([key]) => (key === 'flow' ? !!u.FlowFields : key !== 'mock' || u.Level !== 'T1'))
+          .map(([key, label]) => (
+            <button
+              key={key}
+              className={pane === key ? 'selected' : ''}
+              onClick={() => {
+                show(key)
+                if (key === 'flow') edit('')
+                report(undefined)
+              }}
+            >
+              {label}
+            </button>
+          ))}
       </div>
-      {pane === 'api' || pane === 'external' ? (
+      {pane === 'library' && u.Services && (
+        <ServiceSettings
+          key={[g.ID, u.ID, u.Services.Mode, u.Services.OwnerID].join('.')}
+          unit={u}
+          report={report}
+          select={(id) => {
+            select(id)
+            report(undefined)
+          }}
+        />
+      )}
+      {pane === 'flow' && u.FlowFields ? (
+        <FlowStudio
+          key={[g.ID, g.Me.ID, u.ID, source].join('.')}
+          unit={u}
+          source={g.Cards[source]}
+          report={(r) => {
+            report(r)
+            if (r.Card) {
+              select(r.Card)
+              show('library')
+            }
+          }}
+        />
+      ) : pane === 'api' || pane === 'external' ? (
         <Authoring
           key={[g.ID, g.Me.ID, u.ID, pane].join('.')}
           mode={pane}
@@ -561,7 +603,20 @@ function Cards() {
         </div>
       )}
       <Feedback value={result} />
-      {c && (pane === 'library' || (generated && c.Owner === g.Me.ID)) && (
+      {c?.Flow && pane === 'library' && (
+        <FlowCard
+          key={u.ID + c.ID}
+          card={c}
+          unit={u}
+          report={report}
+          edit={() => {
+            edit(c.ID)
+            show('flow')
+            report(undefined)
+          }}
+        />
+      )}
+      {c && !c.Flow && (pane === 'library' || (generated && c.Owner === g.Me.ID)) && (
         <>
           <CardInfo c={c} />
           <div className="row wrap">
@@ -570,7 +625,7 @@ function Cards() {
               <button
                 className="flex"
                 disabled={working || u.Disabled || (u.Fixed && !isBase) || c.ID === 'base'}
-                onClick={async () => report(await run({ Op: 'unload', Actor: id, Card: c.ID }))}
+                onClick={async () => report(await run({ Op: 'unload', Actor: u.ID, Card: c.ID }))}
               >
                 已装载 · 卸下
               </button>
@@ -578,7 +633,7 @@ function Cards() {
               <button
                 className="primary flex"
                 disabled={working || u.Disabled}
-                onClick={async () => report(await run({ Op: 'load', Actor: id, Cards: [c.ID] }))}
+                onClick={async () => report(await run({ Op: 'load', Actor: u.ID, Cards: [c.ID] }))}
               >
                 <CornerDownRight />
                 装载到{u.Name} · {g.Config.LoadFee} Chip
@@ -587,17 +642,20 @@ function Cards() {
           </div>
         </>
       )}
-      {isBase && (
+      {isBase && !u.Services && (
         <Switch
           label="自动保留余额再生产"
           value={u.Auto}
           disabled={!hasFamily(g, u, 'factory')}
-          set={(v) => run({ Op: 'setAuto', Actor: id, Enable: v })}
+          set={(v) => run({ Op: 'setAuto', Actor: u.ID, Enable: v })}
         />
       )}
-      <Tip>
-        优先处理明确的指派，其次是可触达的攻击。运输已进入回程时不会中途折返。实际装载消耗 Chip，卸载不返还。
-      </Tip>
+      {!u.Services && pane !== 'flow' && (
+        <Tip>
+          优先处理明确的指派，其次是可触达的攻击。运输已进入回程时不会中途折返。实际装载消耗
+          Chip，卸载不返还。
+        </Tip>
+      )}
     </div>
   )
 }

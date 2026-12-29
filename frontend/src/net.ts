@@ -133,8 +133,10 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   if (!resp.ok) throw new Rejected(resp.status, value.Message || '连接失效')
   return value as T
 }
-export function saveFile(data: unknown, name: string) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
+export function saveFile(data: unknown, name: string, compact = false) {
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(data, null, compact ? undefined : 2)], { type: 'application/json' }),
+  )
   const el = document.createElement('a')
   el.href = url
   el.download = name

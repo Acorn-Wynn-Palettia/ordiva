@@ -4,6 +4,9 @@ import { ConfirmButton, FilePicker, Field, Tip, usePlay } from './context'
 import { Clipboard } from './Dialogs'
 import { saveFile } from './net'
 import { canRevise, cardPrompt } from './cardPrompt'
+import { local } from './language'
+import { canUseFlow, upgradeNotice } from './flow'
+import { flowPrompt } from './flowPrompt'
 import { cardText, completeCard, normalize, sealProvider, secureProvider, unlockProvider } from './provider'
 import type { Provider } from './provider'
 import type { Entity, Result } from './types'
@@ -37,6 +40,7 @@ export function Authoring({ actor, mode, onResult }: Props) {
   const [goal, request] = useState('')
   const [draft, write] = useState('')
   const [version, revise] = useState('')
+  const [service, setService] = useState(!actor.Authoring && !!actor.FlowFields)
   const [notice, tell] = useState('')
   const [pending, pause] = useState(false)
   const current = useRef<AbortController | null>(null)
@@ -45,15 +49,22 @@ export function Authoring({ actor, mode, onResult }: Props) {
   // A new provider request can incur a charge before run() checks the journal.
   const canSubmit = !busy && !receiptPending
   const a = actor.Authoring
-  if (!a) return <Tip>当前实体不支持自建策略，请选择可用的移动单位、哨塔或生产点。</Tip>
-  const choices = Object.values(g.Cards).filter((c) => canRevise(a, c))
+  if (!a && !actor.FlowFields) return <Tip>当前实体不支持自建策略，请选择可用的移动单位、哨塔或生产点。</Tip>
+  const choices = Object.values(g.Cards).filter((c) =>
+    service ? canUseFlow(actor, c) : a && canRevise(a, c),
+  )
   const base = choices.find((c) => c.ID === version)
-  const prompt = cardPrompt(g, actor, goal, base)
-  const hint = a.Families.includes('factory')
-    ? '例如，自动再生产后保留 50 信用币'
-    : actor.Fixed
-      ? '例如，哨塔有余额时扩大视距'
-      : '例如，携带 30 时回运，产点空了就提前返回'
+  const prompt = service ? flowPrompt(g, actor, goal, base) : cardPrompt(g, actor, goal, base)
+  const hint = service
+    ? local(
+        '例如，保留卡片的入口，修改参数和条件',
+        'For example, keep the ports and change the parameters and conditions',
+      )
+    : a?.Families.includes('factory')
+      ? '例如，自动再生产后保留 50 信用币'
+      : actor.Fixed
+        ? '例如，哨塔有余额时扩大视距'
+        : '例如，携带 30 时回运，产点空了就提前返回'
   const external = mode === 'external'
   const vault = restoring || stored
   const lock = () => {
@@ -122,8 +133,8 @@ export function Authoring({ actor, mode, onResult }: Props) {
     try {
       if (!external && (!config || g.Me.Token < g.Config.GenFee)) return
       const payload = external
-        ? cardText(draft, [prompt])
-        : await completeCard(config!, prompt, controller.signal)
+        ? cardText(draft, [prompt], service)
+        : await completeCard(config!, prompt, controller.signal, service)
       if (controller.signal.aborted) return
       const result = await run({
         Op: external ? 'import' : 'generate',
@@ -141,6 +152,23 @@ export function Authoring({ actor, mode, onResult }: Props) {
   }
   return (
     <div className="stack author">
+      {actor.FlowFields && a && (
+        <Field label={local('决策卡格式', 'Card format')}>
+          <select
+            value={service ? 'card-2' : 'card-1'}
+            disabled={busy}
+            onChange={(e) => {
+              setService(e.target.value === 'card-2')
+              revise('')
+              tell('')
+            }}
+          >
+            <option value="card-1">{local('预设条件卡 · card-1', 'Preset rules · card-1')}</option>
+            <option value="card-2">{local('服务卡 · card-2', 'Service cards · card-2')}</option>
+          </select>
+        </Field>
+      )}
+      {service && g.DSLVersion === 'card-1' && <p className="warn">{upgradeNotice()}</p>}
       <div className="well stack">
         <Field label="新建或修改">
           <select value={version} onChange={(event) => revise(event.target.value)}>

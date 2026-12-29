@@ -1,6 +1,29 @@
 // Canonical UI and simulation strings. Preserve the order of Go format arguments.
 // Keys are never written back to the simulation or used as translated command IDs.
 export const messages: Record<string, string> = {
+  '服务卡结构无效，请检查格式、端口、步骤和参数':
+    'Check the service card format, ports, steps and parameters.',
+  步骤引用了未定义的值或无权读取的字段:
+    'A step references an undefined value or a field this entity cannot read.',
+  此服务不适用于当前实体或调用无权访问的世界端口:
+    'Check entity type and permission to call the selected world port.',
+  '服务端口冲突，请明确选择替换或使用其他端口':
+    'Port conflict. Explicitly replace the entry or choose another port.',
+  '请检查装载的服务卡、入口和所属实体': 'Check the loaded service cards, entries and owner entity.',
+  '请只调整此卡已声明的参数，数值范围为正负一百万':
+    'Only change declared parameters, between −1,000,000 and 1,000,000.',
+  已更新此实体的卡片参数: 'Updated the parameters on this entity.',
+  已更新运行模式与所属实体: 'Updated mode and owner entity.',
+  试跑需要可读时钟的试验世界: 'Preview requires a sandbox with a readable clock.',
+  '试跑需要无参端口 0，请先恢复自动并结清手动指令':
+    'Preview needs port 0 without inputs. Resume automatic operation and settle manual orders first.',
+  本步没有运行入口: 'No entry ran this tick.',
+  '隔离试跑完成，实际世界未变化': 'Preview completed on a copy. The world is unchanged.',
+  '服务行动已失去授权、目标或预留余额': 'The service action lost its permission, target or required reserve.',
+  '每步从服务端口 0 开始': 'Start at service port 0 every tick',
+  '服务待命，收到请求时运行': 'Respond to incoming service calls only',
+  手工编排: 'Manually composed',
+  编排: 'Compose',
   // main.tsx
   'Ordiva 世界管理': 'Ordiva world manager',
   当前生产点本地余额: 'Local balance at this base',

@@ -1,3 +1,4 @@
+import type { Flow, Services, FlowRun } from './flow'
 export type Pos = { X: number; Y: number }
 export type Stock = Record<string, number>
 export type Variable = {
@@ -43,6 +44,7 @@ export type Room = {
 }
 export type Clause = { Op: string; Field?: string; N?: number; Args?: Clause[] }
 export type Card = {
+  Flow?: Flow
   ID: string
   Name: string
   Desc: string
@@ -90,6 +92,8 @@ export type Plan = {
 }
 export type ModuleState = 'direct' | 'linked' | 'inactive' | 'missing'
 export type Entity = {
+  Services?: Services
+  FlowFields?: string[]
   ID: string
   Name: string
   Kind: string
@@ -234,6 +238,7 @@ export type Cmd = {
 }
 export type More = { Spec?: Partial<Spec>; Viewer?: Viewer; Mark?: Mark }
 export type Result = {
+  Preview?: FlowRun
   OK: boolean
   Message: string
   ID?: string

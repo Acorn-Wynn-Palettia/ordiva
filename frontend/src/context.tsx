@@ -231,7 +231,7 @@ export function RulePreview({ card, draft = false }: { card: Card; draft?: boole
       }
   return (
     <details className="rule-preview">
-      <summary>{draft ? '查看结构化 DSL' : '规则预览 · ' + g.DSLVersion}</summary>
+      <summary>{draft ? '查看结构化 DSL' : '规则预览 · ' + (card.Flow ? g.DSLVersion : 'card-1')}</summary>
       <Switch label="显示原始 JSON" value={raw} set={showRaw} />
       <pre>{JSON.stringify(info, null, 2)}</pre>
     </details>

@@ -1,5 +1,6 @@
 import { ownerLabel, worldTitle, cardTitle, cardTextIsCustom, moduleStatus } from './i18n/display'
 import { local } from './language'
+import { entryLabel } from './FlowTree'
 import {
   ArrowRight,
   ArrowLeft,
@@ -432,24 +433,39 @@ function Inspect() {
                         <span translate="no">{cardTitle(c)}</span> · v{c.Version} · {c.Source}
                       </summary>
                       <p translate={cardTextIsCustom(c) ? 'no' : undefined}>{c.Desc}</p>
-                      <Pair label="触发条件">{explain(c.When)}</Pair>
+                      {c.Flow ? (
+                        c.Flow.Entries.map((s) => (
+                          <div key={s.Port} translate="no">
+                            {entryLabel(s)} ·{' '}
+                            {unit.Services?.Ports[s.Port] === c.ID
+                              ? local('已接入', 'Attached')
+                              : local('未接入', 'Disconnected')}
+                          </div>
+                        ))
+                      ) : (
+                        <Pair label="触发条件">{explain(c.When)}</Pair>
+                      )}
                       <Pair label="范围 / 操作">
-                        {c.Scope} / {c.Do}
+                        {c.Scope} / {c.Flow ? 'POS' : c.Do}
                       </Pair>
-                      <Pair label="引用">
-                        {c.Uses?.map((i) => g.Cards[i]?.Name || '受限策略').join('、') || '无'}
-                      </Pair>
+                      {!c.Flow && (
+                        <Pair label="引用">
+                          {c.Uses?.map((i) => g.Cards[i]?.Name || '受限策略').join('、') || '无'}
+                        </Pair>
+                      )}
                       {g.View.Debug && <RulePreview key={c.ID} card={c} />}
                     </details>
                   ) : (
                     <p key={k}>受限策略</p>
                   )
                 })}
-                {unit.Owner === g.Me.ID && !unit.Disabled && ['T2', 'T3'].includes(unit.Level) && (
-                  <button className="link" onClick={() => open('cards')}>
-                    管理此实体的策略
-                  </button>
-                )}
+                {unit.Owner === g.Me.ID &&
+                  !unit.Disabled &&
+                  (['T2', 'T3'].includes(unit.Level) || unit.FlowFields) && (
+                    <button className="link" onClick={() => open('cards')}>
+                      管理此实体的策略
+                    </button>
+                  )}
               </details>
             </>
           )}

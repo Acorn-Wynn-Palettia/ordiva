@@ -110,7 +110,7 @@ export function cardPrompt(g: Game, u: Entity, goal: string, base?: Card) {
     loadedFamilies: u.Cards?.map((id) => g.Cards[id]?.Family) ?? [],
     actionCostCredit: g.Config.Fee,
     ruleVersion: g.RuleVersion,
-    dslVersion: g.DSLVersion,
+    dslVersion: 'card-1',
   }
   return [
     local(

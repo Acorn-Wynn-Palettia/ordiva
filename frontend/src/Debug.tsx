@@ -112,7 +112,7 @@ function TestCenter() {
 }
 function Rules() {
   const { g, run, unit, working } = usePlay()
-  const options = Object.values(g.Cards).filter((c) => c.Scope === 'T2' || c.Scope === 'T3')
+  const options = Object.values(g.Cards).filter((c) => !c.Flow && (c.Scope === 'T2' || c.Scope === 'T3'))
   const [base, set] = useState(g.Cards['return'] || options[0])
   const [draftName, rename] = useState<string>()
   const name = draftName ?? cardTitle(base) + ' ' + t('· 副本')
