@@ -8,6 +8,7 @@
 
 - [项目规范](AGENTS.md)和任务书 `v1.4.1` 明确每轮验证后推送 `llm/chatgpt` 并核验同一提交的 Actions 制品。正式发布单独处理。
 - 增加[开发包下载说明](README.md#试玩服务卡开发分支)和[服务卡交付示例](docs/design/card-2.md)，附实际调用轨迹和结算边界。
+- [GitHub 下载包复验](docs/ACCEPTANCE.md)覆盖 Linux、Windows 启动器和两端服务卡轨迹。README 说明如何按平台检查结果，并区分两种卡的模型验证范围。
 
 ### 2026-12-29 · 可编排的服务卡
 

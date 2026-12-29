@@ -20,6 +20,12 @@
 
 引擎和 Host 的 `go test -race -count=1 ./...` 通过 85 个顶层测试和 54 个子测试。浏览器验收入口为 `make qa` 和 `python3 tests/web.py`。原有图形测试中心的 60 项口径不变。新版未做跨设备联机、原生 Windows 桌面、macOS 或 iOS 真机验收。
 
+### GitHub 开发包复验
+
+[提交 `ee5d69f` 的分支构建](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/runs/52479621037)中，Linux 和 Windows 原生运行器都从解压包验证了启动、交付、退出、重载和重复请求去重。首次 macOS 任务因托管运行器容量不足未能启动。各平台结果独立，分支构建不发布正式版本。
+
+下载 Linux 和 Windows 制品后，外层 ZIP 与 GitHub 制品摘要一致，内层游戏包与各自构建日志中的 SHA-256 一致。Linux 包通过 10 组 Chromium 回归。Windows 包通过 Wine 10 运行，游戏内保存退出后未复现此前的内存访问错误。两端 8 组服务卡记录的步数、余额、端口绑定、调用轨迹和结算回执一致。个人接口仍用合成响应，联机仍为同机双端。
+
 ## 2026-12-26 · 装配、模块和新版制卡提示
 
 在开发分支 `llm/chatgpt` 上复核任务书 v1.3.0 对应的改动。Linux x86-64，Chromium，`orbit-3` / `card-1`。各用例独立建局，种子 731，默认行动费 1 Credit。事件号只在各自的世界内比较。真实制卡按下列路径单独测试，自动回归仍使用合成数据。

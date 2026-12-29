@@ -76,7 +76,7 @@ Windows 程序暂未签名。请先把文件的 SHA-256 与发布说明核对。
 
 ## 试玩服务卡（开发分支）
 
-登录 GitHub，打开 [`llm/chatgpt` 的分支构建](https://github.com/Acorn-Wynn-Palettia/ordiva/actions?query=branch%3Allm%2Fchatgpt+event%3Apush)，按交付的提交 SHA 选择成功的 **Ordiva CI** 运行。在 **Artifacts** 下载 `windows-amd64` 或 `linux-amd64`，解开外层 ZIP 后再解压游戏包。开发制品保留 14 天，`macos-arm64` 仅供测试。正式版 v0.1.1 不含服务卡。
+登录 GitHub，打开 [`llm/chatgpt` 的分支构建](https://github.com/Acorn-Wynn-Palettia/ordiva/actions?query=branch%3Allm%2Fchatgpt+event%3Apush)，按交付的提交 SHA 找到 **Ordiva CI**。在 **Jobs** 确认所选平台通过后，从 **Artifacts** 下载 `windows-amd64` 或 `linux-amd64`。即使其他平台排队或失败，已通过的包仍可下载。解开外层 ZIP 后再解压游戏包。开发制品保留 14 天，`macos-arm64` 仅供测试。正式版 v0.1.1 不含服务卡。
 
 新建暂停的单房教程，进入「策略 → 编排服务卡」。先给生产点装「接收与补给」，再给原采运机装「短途往返」。两次都要先校验登记、再装载。推进到第 7 步，采运机应已交付 24 Credit，余 2。展开调用轨迹可分别核对接收方的答复、世界受理和最终扣费。
 
@@ -114,7 +114,9 @@ python3 scripts/build.py desktop
 
 ## 验收与维护
 
-发布前在本地通过 47 个 Go 顶层测试、竞态检测、9 组 Chromium 回归和静态网页版测试。进入「调试中心 → 图形化测试中心」可复跑 53 项引擎检查。完整的 60 项列表中还有 4 项未执行、3 项受阻。开发分支已用真实本机模型验证个人接口，并验证了独立模型生成的外部卡。远程服务商计费、两台独立设备联机、Windows 图形桌面和 iOS 真机测试仍待完成。详见[验收报告](docs/ACCEPTANCE.md)。
+v0.1.1 发布前在本地通过 47 个 Go 顶层测试、竞态检测、9 组 Chromium 回归和静态网页版测试。进入「调试中心 → 图形化测试中心」可复跑 53 项引擎检查。完整的 60 项列表中还有 4 项未执行、3 项受阻。
+
+开发分支的 `card-1` 已用真实本机模型验证个人接口，并验证了独立模型生成的外部卡。`card-2` 的个人接口使用本机合成响应，真实模型输出待验。远程服务商计费、两台独立设备联机、Windows 原生桌面交互和 iOS 真机测试仍待完成。详见[验收报告](docs/ACCEPTANCE.md)。
 
 每个开发阶段提交前，同步核对 README、CHANGELOG 和 TODO。更新受影响的用法，记录已交付的改动，并按实际验证结果勾选或补充待办。详见[维护清单](TODO.md)。
 
