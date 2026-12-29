@@ -4,6 +4,11 @@
 
 ## 未发布
 
+### 2026-12-29 · 开发版交付
+
+- [项目规范](AGENTS.md)和任务书 `v1.4.1` 明确每轮验证后推送 `llm/chatgpt` 并核验同一提交的 Actions 制品。正式发布单独处理。
+- 增加[开发包下载说明](README.md#试玩服务卡开发分支)和[服务卡交付示例](docs/design/card-2.md)，附实际调用轨迹和结算边界。
+
 ### 2026-12-29 · 可编排的服务卡
 
 - 增加可选的 `card-2`。在卡面编辑参数、分支、调用和返回，按实体配置主动执行或仅应答。可以直接装配其他卡的入口、查看缺失连线、试跑和核对结算。
@@ -35,14 +40,14 @@
 - 新增[项目任务书](docs/specification.md)，文档版本为 `v1.2.0`，涵盖现行玩法、工程规范、验收方法、决策卡 DSL 和通信协议。
 - 新增 [AGENTS.md](AGENTS.md)，明确开工前的必读要求和任务书修订规则。[README](README.md) 顶部现可直接访问两份文档。
 
-## [v0.1.1](https://github.com/Teorainn/ordiva/releases/tag/v0.1.1) · 2026-12-23
+## [v0.1.1](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/tag/v0.1.1) · 2026-12-23
 
 - 教程调整为十课。第六课先制造材料和木板，第七课再建造。第八课新增「定义新资源」，用实物登记和 T4 校验完成目标。中英文界面同步更新。
 - 工程机可对敌墙连续破障。攻击或破障使耐久归零后，格子恢复通行和视线。己方墙由原生产点确认拆除，收取一次行动费，不返还物资。继续禁止友军伤害。
 - 可见的训练敌人绘制在生产点前方。点红色 T2 标记可直接选中。新开局会避开被岩石遮挡的训练位置。
 - 继续使用 `orbit-3` 存档。v0.1.0 的九课进度按目标保留。升级前请保存退出，备份整个 `Ordiva-data`。
 
-## [v0.1.0](https://github.com/Teorainn/ordiva/releases/tag/v0.1.0) · 2026-12-22
+## [v0.1.0](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/tag/v0.1.0) · 2026-12-22
 
 **升级提醒**　请先退出主机并备份整个 `Ordiva-data`。本版单独保存 `orbit-3` 世界，旧存档请用原版本打开。
 
@@ -73,7 +78,7 @@
 #### 构建与发布
 
 - 新增可复用的 GitHub Actions 构建与发布工作流。分支推送、PR 和手动运行按项目矩阵构建，保存 14 天。Windows 改为验证当前提交的包。保留 macOS 上的 iOS 链接检查。
-- 正式版本标签在全部目标通过后仅发布 Windows 与 Linux 包，附 SHA-256。构建只读，发布单独授权。已用本地模拟服务检查上传、下载及发布失败分支。实际运行结果见 [Ordiva CI](https://github.com/Teorainn/ordiva/actions/workflows/ci.yml)。
+- 正式版本标签在全部目标通过后仅发布 Windows 与 Linux 包，附 SHA-256。构建只读，发布单独授权。已用本地模拟服务检查上传、下载及发布失败分支。实际运行结果见 [Ordiva CI](https://github.com/Acorn-Wynn-Palettia/ordiva/actions?query=branch%3Allm%2Fchatgpt+event%3Apush)。
 - 新增 `make macos`，为 Apple 芯片生成独立的 ARM64 测试包。已在 Linux 上交叉编译、核对 Mach-O 架构和压缩包校验值。Mac 图形桌面仍待验证。`make desktop` 继续只生成 Windows 和 Linux 包。
 
 #### 验证
@@ -84,10 +89,10 @@
 ### 2026-12-21
 
 - 修正 iOS 构建末尾的 `lipo` 参数顺序。标签 v0.1.0-alpha.2 中的旧脚本在链接后会误报架构检查失败。构建 iOS 请使用开发分支。
-- [Xcode 构建验证](https://github.com/Teorainn/ordiva/actions/runs/50807491519/job/156796851785)已通过，生成的未签名应用确认为 iPhoneOS arm64。未分发 iOS 或 Web 产物。
+- [Xcode 构建验证](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/runs/50807491519/job/156796851785)已通过，生成的未签名应用确认为 iPhoneOS arm64。未分发 iOS 或 Web 产物。
 - 首页新增 Windows 和 Linux 游戏包的直接下载链接。
 
-## [v0.1.0-alpha.2](https://github.com/Teorainn/ordiva/releases/tag/v0.1.0-alpha.2) · 2026-12-21
+## [v0.1.0-alpha.2](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/tag/v0.1.0-alpha.2) · 2026-12-21
 
 ### 桌面试玩
 
@@ -100,13 +105,13 @@
 - 统一构建入口支持 Windows、Linux、Web 和 iOS。当前只分发两种桌面包。
 - 静态 Web 版使用 Go WebAssembly，存档写入 IndexedDB，同一来源只允许一个活动标签页。支持单机和多方推演。
 - iOS 新增 UIKit、WKWebView 和本机 Go Host 构建脚本，需 Apple 工具链完成链接、签名与设备测试。
-- [桌面发布](https://github.com/Teorainn/ordiva/actions/runs/50806794634)已完成。Linux 和 [Windows 原生运行器](https://github.com/Teorainn/ordiva/actions/runs/50807152691/job/156795707810)均用下载包通过存档测试。Web 版通过浏览器复验。Windows 手动双击、iOS 真机和跨设备局域网仍待实测。
+- [桌面发布](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/runs/50806794634)已完成。Linux 和 [Windows 原生运行器](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/runs/50807152691/job/156795707810)均用下载包通过存档测试。Web 版通过浏览器复验。Windows 手动双击、iOS 真机和跨设备局域网仍待实测。
 
-## [v0.1.0-alpha.1](https://github.com/Teorainn/ordiva/releases/tag/v0.1.0-alpha.1) · 2026-12-21
+## [v0.1.0-alpha.1](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/tag/v0.1.0-alpha.1) · 2026-12-21
 
 首个可玩预发布版。GitHub 提供源码、构建步骤和参考 SHA-256。该版本保留为源码预览。需要桌面游戏包请使用 v0.1.0-alpha.2。
 
-开发分支 `llm/chatgpt`，世界规则 `orbit-1`，策略格式 `card-1`。首批 26 个开发提交已推送至 GitHub，范围见[提交对比](https://github.com/Teorainn/ordiva/compare/2743f2edfce113ec237fa823503e163ed002c50a...31f1003e496d1c5c14cf26a6a35e4079605433b1)。
+开发分支 `llm/chatgpt`，世界规则 `orbit-1`，策略格式 `card-1`。首批 26 个开发提交已推送至 GitHub，范围见[提交对比](https://github.com/Acorn-Wynn-Palettia/ordiva/compare/2743f2edfce113ec237fa823503e163ed002c50a...31f1003e496d1c5c14cf26a6a35e4079605433b1)。
 
 ### 新增
 

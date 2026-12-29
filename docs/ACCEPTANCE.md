@@ -97,7 +97,7 @@
 
 图形化测试中心单独统计 **53 项通过、0 项失败、4 项未执行、3 项受阻**。R25 由项目决策记录确认。R36、R51 需要完整桌面环境验收。R42 需真实模型授权。本轮只使用模拟响应，没有配置真实密钥、下载或调用模型。R48–R50 需两台独立设备，同机双客户端仅能验证部分行为。
 
-Windows 测试使用 Wine，尚未在原生 Windows 桌面复验。iOS 仅核对构建脚本语法、属性列表及语言资源，真机测试待完成。各平台自动构建与链接检查见 [Ordiva CI](https://github.com/Teorainn/ordiva/actions/workflows/ci.yml)。
+Windows 测试使用 Wine，尚未在原生 Windows 桌面复验。iOS 仅核对构建脚本语法、属性列表及语言资源，真机测试待完成。各平台自动构建与链接检查见 [Ordiva CI](https://github.com/Acorn-Wynn-Palettia/ordiva/actions?query=branch%3Allm%2Fchatgpt+event%3Apush)。
 
 ## 历史记录 · 2026-12-21 · orbit-1
 

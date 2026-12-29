@@ -39,7 +39,7 @@ go test -race -count=1 ./...
 
 - 本地测试 Web 时，在根目录运行 `python3 -m http.server 3000 --bind 127.0.0.1 --directory out/web`，打开 `http://127.0.0.1:3000/`。远程静态托管需要 HTTPS。直接打开 HTML 文件无法加载 WebAssembly。请为游戏使用独立来源。
 - Web 版通过 Web Locks 限制同一来源的并发写入。IndexedDB 按来源保存世界、复现点和回执。换端口、切换浏览器或清除站点数据都会影响可用存档。运行中的世界会在重新进入时补算，单机和推演可用，无法开设局域网。要复验请在构建后运行 `python3 tests/web.py`。
-- iOS 脚本将 Go Host 编译成静态库，用 UIKit 和 WKWebView 打开本机回环地址，存档写入应用沙盒。脚本不读取签名身份，不创建 IPA 或上传至商店。真机安装需自行配置有效的 Bundle ID、开发者签名和描述文件。[macOS 运行器](https://github.com/Teorainn/ordiva/actions/runs/50807491519/job/156796851785)曾为早期版本使用 Xcode 完成链接，验证了 Info.plist、arm64 和 iPhoneOS 平台。iOS 请使用提交 `7a7905d` 或更新的构建脚本，旧版在链接后的架构检查会误报。本次新增的语言资源和固定来源尚未在 Xcode 中重新链接，未做签名和真机验证。
+- iOS 脚本将 Go Host 编译成静态库，用 UIKit 和 WKWebView 打开本机回环地址，存档写入应用沙盒。脚本不读取签名身份，不创建 IPA 或上传至商店。真机安装需自行配置有效的 Bundle ID、开发者签名和描述文件。[macOS 运行器](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/runs/50807491519/job/156796851785)曾为早期版本使用 Xcode 完成链接，验证了 Info.plist、arm64 和 iPhoneOS 平台。iOS 请使用提交 `7a7905d` 或更新的构建脚本，旧版在链接后的架构检查会误报。本次新增的语言资源和固定来源尚未在 Xcode 中重新链接，未做签名和真机验证。
 
 ## GitHub Actions
 
@@ -51,9 +51,11 @@ go test -race -count=1 ./...
 | `windows-2025` | `windows-amd64` | 启动器单测和解压后启动回归 | `Ordiva-windows-x86_64.zip` |
 | `macos-15` | `macos-arm64` | 启动器单测、解压后启动回归、未签名 iPhoneOS 链接检查 | 仅保留 macOS 测试包作为 Actions 产物 |
 
-每个目标独立执行。某个目标失败时，其他目标继续运行。通过检查的包保留 14 天，打开对应运行的 **Artifacts** 即可下载。解开外层 ZIP 后再按本地构建格式使用。下载 PR 产物前请先核实代码来源。
+每个目标独立执行。某个目标失败时，其他目标继续运行。通过检查的包保留 14 天。登录 GitHub，在 [ChatGPT 分支运行记录](https://github.com/Acorn-Wynn-Palettia/ordiva/actions?query=branch%3Allm%2Fchatgpt+event%3Apush) 中核对提交 SHA，从该次运行的 **Artifacts** 下载对应平台的包。解开外层 ZIP 后再按本地构建格式使用。下载 PR 产物前请先核实代码来源。
 
 ### 发正式版本
+
+日常开发通过分支构建交付。仅在用户明确要求正式发布、同一提交的分支构建矩阵全部通过后，才执行以下步骤。
 
 1. 在仓库规则中限制 `v*` 标签的创建、更新和删除权限。检查目标提交和工作流改动，确认要发布的代码已推送。
 2. 以 `v1.2.3` 为例，在待发布提交上执行 `git tag -a v1.2.3 -m "Ordiva 1.2.3"`，再执行 `git push origin refs/tags/v1.2.3`。请替换成实际版本。仅新建的 `v数字.数字.数字` 标签触发正式发布，移动、删除标签和 `-alpha` 等后缀均不发布。
@@ -126,6 +128,6 @@ make package
 
 使用临时目录执行 `python3 tests/desktop.py out/Ordiva`，Windows 下改用 `python tests/desktop.py out/Ordiva.exe`。在装有 Wine 的 Linux 上也可运行 `python3 tests/desktop.py out/Ordiva.exe --wine wine64`。测试会在含中文和空格的目录里启动程序，检查第 6 步交付、退出、重新加载和相同请求去重。该测试使用无界面模式，默认浏览器唤起仍需原生桌面验证。
 
-[历史桌面发布记录](https://github.com/Teorainn/ordiva/actions/runs/50806794634)对应 `v0.1.0-alpha.2`。在该版本的源码中运行 `python3 scripts/release_notes.py v0.1.0-alpha.2` 可在本地检查两个压缩包的清单和程序架构，生成 `out/desktop-notes.md`。实际下载校验以 GitHub 发布页显示的哈希值为准。
+[历史桌面发布记录](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/runs/50806794634)对应 `v0.1.0-alpha.2`。在该版本的源码中运行 `python3 scripts/release_notes.py v0.1.0-alpha.2` 可在本地检查两个压缩包的清单和程序架构，生成 `out/desktop-notes.md`。实际下载校验以 GitHub 发布页显示的哈希值为准。
 
 本次仅分发 Windows ZIP 和 Linux tar.gz。请勿上传整个 `out/` 目录、Web、iOS、存档、启动凭据或测试导出。

@@ -4,7 +4,7 @@ A vibe-coded simulation sandbox exploring abstract, nested structures and emerge
 
 Ordiva 是一款持续运行的群岛策略游戏。你给采运机组合策略卡，让它们从负熵点带回信用币，再把收入投入生产、运输和防守。每座生产点都有独立库存。即便两间房都归你管理，物资也得由单位实际运到。
 
-**[Ordiva v0.1.1](https://github.com/Teorainn/ordiva/releases/tag/v0.1.1)**，面向 Windows 和 Linux x86-64 图形桌面。单机玩法可离线运行，可使用本地模拟策略，也可选择个人模型接口或导入外部生成的策略。跨设备局域网仍待实测。
+**[Ordiva v0.1.1](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/tag/v0.1.1)**，面向 Windows 和 Linux x86-64 图形桌面。单机玩法可离线运行，可使用本地模拟策略，也可选择个人模型接口或导入外部生成的策略。跨设备局域网仍待实测。
 
 [玩家手册](docs/PLAY.md) · [构建与验证](docs/BUILD.md) · [项目决策](docs/DECISIONS.md) · [验收报告](docs/ACCEPTANCE.md) · [更新日志](CHANGELOG.md) · [待办事项](TODO.md)
 
@@ -18,16 +18,16 @@ Ordiva 是一款持续运行的群岛策略游戏。你给采运机组合策略�
 
 **每个 T3V 为 15 × 15 格**，整间房的 225 格都由同一个 T3 管理。T4 位于世界原点 `(0, 0)`，也是所在房间的局部原点。每个房间都以房心为局部 `(0, 0)`，两轴范围均为 `−7…7`。选中小格就能同时看到局部和世界坐标。T3 生产点相对所属房心的横纵偏移各不超过两格，房心保持固定。详见[坐标换算与跨房移动](docs/PLAY.md#看地图与查原因)。
 
-首次教程和新建世界都使用随机种子，填写 731 可复现手册中的坐标。本版采用 `orbit-3`。桌面存档为 `islands-orbit-3.sqlite`，网页版为 `ordiva.orbit-3`。可继续使用 v0.1.0 存档，九课进度按目标保留，新增的资源课需单独完成。更早版本的存档不会自动迁移。请保留旧版程序和数据目录，使用[原版本](https://github.com/Teorainn/ordiva/releases/tag/v0.1.0-alpha.2)继续旧世界。
+首次教程和新建世界都使用随机种子，填写 731 可复现手册中的坐标。本版采用 `orbit-3`。桌面存档为 `islands-orbit-3.sqlite`，网页版为 `ordiva.orbit-3`。可继续使用 v0.1.0 存档，九课进度按目标保留，新增的资源课需单独完成。更早版本的存档不会自动迁移。请保留旧版程序和数据目录，使用[原版本](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/tag/v0.1.0-alpha.2)继续旧世界。
 
 ## 下载 v0.1.1
 
-从[发布页](https://github.com/Teorainn/ordiva/releases/tag/v0.1.1)下载对应桌面包，完整解压到可写目录。压缩包内附 `快速开始.txt` 和离线手册，无需安装开发工具。GitHub 的 Source code 压缩包供开发者使用。
+从[发布页](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/tag/v0.1.1)下载对应桌面包，完整解压到可写目录。压缩包内附 `快速开始.txt` 和离线手册，无需安装开发工具。GitHub 的 Source code 压缩包供开发者使用。
 
 | 系统 | 游戏包 | 启动方式 |
 | --- | --- | --- |
-| Windows x64 | [Ordiva-windows-x86_64.zip](https://github.com/Teorainn/ordiva/releases/download/v0.1.1/Ordiva-windows-x86_64.zip) | 解压后双击 `Ordiva.exe`，使用系统默认浏览器。 |
-| Linux x86-64 | [Ordiva-linux-x86_64.tar.gz](https://github.com/Teorainn/ordiva/releases/download/v0.1.1/Ordiva-linux-x86_64.tar.gz) | 双击 `Ordiva`，需要默认浏览器和 `xdg-open`。必要时在文件属性里允许执行。 |
+| Windows x64 | [Ordiva-windows-x86_64.zip](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/download/v0.1.1/Ordiva-windows-x86_64.zip) | 解压后双击 `Ordiva.exe`，使用系统默认浏览器。 |
+| Linux x86-64 | [Ordiva-linux-x86_64.tar.gz](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/download/v0.1.1/Ordiva-linux-x86_64.tar.gz) | 双击 `Ordiva`，需要默认浏览器和 `xdg-open`。必要时在文件属性里允许执行。 |
 
 Windows 程序暂未签名。请先把文件的 SHA-256 与发布说明核对。Windows 可用 PowerShell 的 `Get-FileHash .\Ordiva-windows-x86_64.zip`，Linux 可用 `sha256sum Ordiva-linux-x86_64.tar.gz`。升级前先退出 Host 并备份整个 `Ordiva-data`。
 
@@ -76,11 +76,15 @@ Windows 程序暂未签名。请先把文件的 SHA-256 与发布说明核对。
 
 ## 试玩服务卡（开发分支）
 
+登录 GitHub，打开 [`llm/chatgpt` 的分支构建](https://github.com/Acorn-Wynn-Palettia/ordiva/actions?query=branch%3Allm%2Fchatgpt+event%3Apush)，按交付的提交 SHA 选择成功的 **Ordiva CI** 运行。在 **Artifacts** 下载 `windows-amd64` 或 `linux-amd64`，解开外层 ZIP 后再解压游戏包。开发制品保留 14 天，`macos-arm64` 仅供测试。正式版 v0.1.1 不含服务卡。
+
 新建暂停的单房教程，进入「策略 → 编排服务卡」。先给生产点装「接收与补给」，再给原采运机装「短途往返」。两次都要先校验登记、再装载。推进到第 7 步，采运机应已交付 24 Credit，余 2。展开调用轨迹可分别核对接收方的答复、世界受理和最终扣费。
 
 服务卡 `card-2` 把参数、条件、端口和请求直接画在卡上，支持手工编辑、隔离试跑、个人接口和异地导入。装入首张服务卡会暂停该实体的预设自动决策，卸下最后一张后恢复。旧卡 `card-1` 保留。详见[服务卡操作](docs/PLAY.md#编排服务卡)。
 
-**兼容性**　此功能尚未发布。首次登记服务卡会更新当前世界的 DSL 标记，旧版无法加载该世界。请在独立数据目录试用，或先退出程序并备份存档。
+**兼容性**　此功能尚未正式发布。首次登记服务卡会更新当前世界的 DSL 标记，旧版无法加载该世界。请在独立数据目录试用，或先退出程序并备份存档。
+
+[服务卡设计与执行截图](docs/design/card-2.md) · [试验记录与未验项](docs/ACCEPTANCE.md)
 
 ## 保存与退出
 

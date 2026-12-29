@@ -1,6 +1,6 @@
 # Ordiva 待办事项
 
-[v0.1.1](https://github.com/Teorainn/ordiva/releases/tag/v0.1.1) 使用 `orbit-3`，实测结果和旧版综合表在[验收报告](docs/ACCEPTANCE.md)分开记录。
+[v0.1.1](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/tag/v0.1.1) 使用 `orbit-3`，实测结果和旧版综合表在[验收报告](docs/ACCEPTANCE.md)分开记录。
 
 [项目首页](README.md) · [更新日志](CHANGELOG.md) · [玩家手册](docs/PLAY.md) · [试验参数与决策](docs/DECISIONS.md)
 
@@ -20,7 +20,7 @@
 
 ## 任务书核查 · 2026-12-23
 
-按当时的任务书 v1.2.0 核查 [`043ad2b`](https://github.com/Teorainn/ordiva/commit/043ad2b3477b9c0a01a268234abe602bcac29fbe)。与游戏基线 `79ba06d` 相比仅文档有变化。以下按影响列出 17 项问题，另列 2 项待明确的规则。修复前先将对应场景补成回归用例。
+按当时的任务书 v1.2.0 核查 [`043ad2b`](https://github.com/Acorn-Wynn-Palettia/ordiva/commit/043ad2b3477b9c0a01a268234abe602bcac29fbe)。与游戏基线 `79ba06d` 相比仅文档有变化。以下按影响列出 17 项问题，另列 2 项待明确的规则。修复前先将对应场景补成回归用例。
 
 复现环境为 Linux x86-64、Chromium、`orbit-3` / `card-1`。除另注外，每例使用独立世界、种子 731、默认费率和席位 `p1`。`t` 为模拟步，`#` 为该局事件号。
 
@@ -135,8 +135,8 @@
 ## 已验证的里程碑
 
 - [x] 在 [README](README.md) 顶部添加[项目任务书](docs/specification.md)与 [AGENTS.md](AGENTS.md) 的入口，核对两条相对链接均指向当前分支的对应文件。
-- [x] [macOS 上的 iOS 构建检查](https://github.com/Teorainn/ordiva/actions/runs/50807491519/job/156796851785)验证了属性列表、Mach-O arm64 可执行文件与 iPhoneOS 目标平台。未使用签名凭据。
-- [x] [v0.1.0-alpha.2](https://github.com/Teorainn/ordiva/releases/tag/v0.1.0-alpha.2) 仅附 Windows 与 Linux 桌面包。两个附件已回读校验 SHA-256。Windows Server 2025 [原生运行器](https://github.com/Teorainn/ordiva/actions/runs/50807152691/job/156795707810)通过文件锁、启动、交付、退出、重启和回执去重。
+- [x] [macOS 上的 iOS 构建检查](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/runs/50807491519/job/156796851785)验证了属性列表、Mach-O arm64 可执行文件与 iPhoneOS 目标平台。未使用签名凭据。
+- [x] [v0.1.0-alpha.2](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/tag/v0.1.0-alpha.2) 仅附 Windows 与 Linux 桌面包。两个附件已回读校验 SHA-256。Windows Server 2025 [原生运行器](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/runs/50807152691/job/156795707810)通过文件锁、启动、交付、退出、重启和回执去重。
 - [x] Linux 与 Wine 下的 Windows x64 启动器通过[启动及持久化测试](tests/desktop.py)，Web 通过[独立静态站点测试](tests/web.py)。
 - [x] 单房教程与空白练习完成两轮付费采运，正式世界可自行组装和再生产。
 - [x] 模拟回运卡完成正常与提前返回两条路径，异常输出不扣生成费，重复使用命中缓存。
@@ -148,7 +148,7 @@
 
 所有 Agent 开工前须通读[项目任务书](docs/specification.md)。修订任务书时，按照 [AGENTS.md](AGENTS.md) 在同一提交中递增文档版本，更新相关章节署名，并在附录 A 登记日期、修改者、所用模型和修改范围。
 
-开发期间只在云端工作区本地提交。每次提交前核对以下三份文件，相关更新一起提交。本地测试通过后统一推送开发分支，等 GitHub Actions 的各平台检查通过，再为同一提交推送正式版本标签，由 Actions 创建 Release。发布后下载附件并核对 SHA-256。
+每轮按 [AGENTS.md](AGENTS.md) 核对以下三份文件。除非用户另有明确指示，成果通过相应验证后立即提交并推送到 `llm/chatgpt`，回读 GitHub 文件与提交，核对同一 SHA 的 Actions 运行及制品。说明实测范围与未验项。正式发布另需用户明确指示。
 
 | 文件 | 更新内容 |
 | --- | --- |
