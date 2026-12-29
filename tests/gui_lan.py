@@ -107,9 +107,11 @@ def run(browser, app, launcher):
     assert len(lost) == 1
     guest.context.set_offline(True)
     guest.close_dialog()
-    # The host keeps executing during the guest outage.
+    # The Host keeps executing during the guest outage. Snapshots may skip
+    # the exact target tick while the browser is catching up.
     current = int(h.page.locator(".tick b").inner_text())
-    expect(h.page.locator(".tick b")).to_have_text(f"{current + 2:04}", timeout=7500)
+    h.page.wait_for_function("t => Number(document.querySelector('.tick b')?.textContent) >= t",
+                             arg=current + 2, timeout=7500)
     guest.context.set_offline(False)
     guest.page.reload()
     guest.startup()
