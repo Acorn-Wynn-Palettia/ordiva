@@ -426,15 +426,20 @@ func (w *World) CacheKey(owner string, c Command, model string) string {
 // the family's original preset would conflate edited strategies.
 func (w *World) keyForBindings(owner string, c Command, model string, cards []string) string {
 	capabilities := []string{}
+	// Another entity opting into service cards does not change this request.
+	version := DSLVersion
 	for _, id := range cards {
 		card := w.Cards[id]
+		if card.Flow != nil {
+			version = flowFormat
+		}
 		capabilities = append(capabilities, fmt.Sprintf("%s@%d", id, card.Version))
 		for _, ref := range card.Uses {
 			capabilities = append(capabilities, fmt.Sprintf("%s>%s@%d", id, ref, w.Cards[ref].Version))
 		}
 	}
 	slices.Sort(capabilities)
-	b, _ := json.Marshal([]any{owner, model, w.RuleVersion, w.DSLVersion, capabilities, strings.Join(strings.Fields(c.Goal), " "), c.Fault, w.ClockHidden})
+	b, _ := json.Marshal([]any{owner, model, w.RuleVersion, version, capabilities, strings.Join(strings.Fields(c.Goal), " "), c.Fault, w.ClockHidden})
 	return string(b)
 }
 func (w *World) Generate(owner string, c Command, model string, call func(string, string) ([]byte, error)) Result {

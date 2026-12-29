@@ -24,6 +24,11 @@ type flowAction struct {
 	reserve int
 }
 
+func (w *World) canServiceCollect(u *Entity, amount int) bool {
+	gather := w.Equipped(u, "gather")
+	return u.At == u.Source && amount > 0 && gather != nil && amount <= gather.Amount && w.Has(u, "gather")
+}
+
 func (f *flowFrame) core(provider *Entity, port int, args []flowValue) flowValue {
 	w, u := f.world, f.actor
 	if provider != w.Units["world"] || !provider.Active() || !validCoreRequest(u.Level, port, len(args)) || !u.Active() || u.Hold || u.Order != nil || f.busy[u.ID] || u.SpawnTick >= w.Tick {
@@ -49,6 +54,9 @@ func (f *flowFrame) core(provider *Entity, port int, args []flowValue) flowValue
 			return state("denied")
 		}
 		c.Op, c.Amount, c.Item, c.Target, c.At = "withdraw", amount, Money, h.ID, h.At
+		// A funding offer states how much of the observed balance may leave.
+		// Concurrent withdrawals against the same balance must respect it too.
+		action.reserve = max(0, h.Bag[Money]-args[0].n)
 		if port == 3 {
 			action.reserve = args[2].n
 			if action.reserve < 0 || u.Cargo < amount || u.Bag[Money]-amount-w.Cost() < action.reserve {
@@ -93,7 +101,7 @@ func (f *flowFrame) core(provider *Entity, port int, args []flowValue) flowValue
 		}
 		c.Op, c.At = "move", path[0]
 	case 6:
-		if args[0].n <= 0 || !w.Has(u, "gather") || u.At != u.Source {
+		if !w.canServiceCollect(u, args[0].n) {
 			return state("denied")
 		}
 		c.Op, c.Amount, c.Item = "collect", args[0].n, Money
@@ -110,12 +118,18 @@ func (w *World) checkServiceAction(i Intent, u *Entity) bool {
 		return false
 	}
 	c := i.Cmd
+	if c.Op == "collect" && !w.canServiceCollect(u, c.Amount) {
+		return false
+	}
 	if c.Op == "deposit" || c.Op == "withdraw" {
 		target := w.Units[c.Target]
 		if !target.Active() || !target.Core() || target.At != c.At || !target.Owns(u.Owner) {
 			return false
 		}
 		if c.Op == "deposit" && (u.Cargo < c.Amount || u.Bag[Money]-c.Amount-w.Cost() < i.flow.reserve) {
+			return false
+		}
+		if c.Op == "withdraw" && target.Bag[Money]-c.Amount < i.flow.reserve {
 			return false
 		}
 	}

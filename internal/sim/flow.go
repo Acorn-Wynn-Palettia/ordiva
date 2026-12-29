@@ -190,7 +190,7 @@ func (w *World) checkFlow(c Card, stored bool) error {
 			}
 			bound[name] = true
 		}
-		if err := w.checkSteps(c.Scope, entry.Steps, bound, 0, &remaining); err != nil {
+		if err := w.checkSteps(c.Scope, entry.Steps, bound, 0, &remaining, fmt.Sprintf(":%d / ", entry.Port)); err != nil {
 			return err
 		}
 	}
@@ -210,14 +210,16 @@ func parseAddress(s string) (string, Pos, bool) {
 	return m[1], Pos{x, y}, true
 }
 
-func (w *World) checkSteps(scope string, steps []FlowStep, bound map[string]bool, depth int, remaining *int) error {
+func (w *World) checkSteps(scope string, steps []FlowStep, bound map[string]bool, depth int, remaining *int, prefix string) error {
 	if depth > 5 {
 		return errFlow
 	}
 	for index, s := range steps {
+		path := prefix + strconv.Itoa(index+1)
+		invalid := func(cause error) error { return fmt.Errorf("%s · %w", path, cause) }
 		*remaining--
 		if *remaining < 0 || s.Args == nil || len(s.Args) > 6 || s.As != "" && !validFlowName(s.As) {
-			return errFlow
+			return invalid(errFlow)
 		}
 		for _, a := range s.Args {
 			if bound[a] {
@@ -225,50 +227,54 @@ func (w *World) checkSteps(scope string, steps []FlowStep, bound map[string]bool
 			}
 			n, err := strconv.Atoi(a)
 			if err != nil || !inNumberRange(n) || strconv.Itoa(n) != a {
-				return errOperand
+				return invalid(errOperand)
 			}
 		}
 		if s.Op != "pos" && (s.To != "" || s.Port != nil) || s.Op != "if" && (s.Then != nil || s.Else != nil || s.Unknown != nil) {
-			return errFlow
+			return invalid(errFlow)
 		}
 		n := len(s.Args)
 		switch s.Op {
 		case "return", "reject":
 			if index != len(steps)-1 || s.As != "" || n > 1 || s.Op == "reject" && n != 0 {
-				return errFlow
+				return invalid(errFlow)
 			}
 		case "if":
 			if s.As != "" || n != 1 || len(s.Then) == 0 {
-				return errFlow
+				return invalid(errFlow)
 			}
-			for _, branch := range [][]FlowStep{s.Then, s.Else, s.Unknown} {
-				if err := w.checkSteps(scope, branch, maps.Clone(bound), depth+1, remaining); err != nil {
+			for j, branch := range [][]FlowStep{s.Then, s.Else, s.Unknown} {
+				if len(branch) == 0 {
+					continue
+				}
+				label := [...]string{"then", "else", "unknown"}[j]
+				if err := w.checkSteps(scope, branch, maps.Clone(bound), depth+1, remaining, path+"."+label+"."); err != nil {
 					return err
 				}
 			}
 		case "pos":
 			if s.Port == nil || *s.Port < 0 || *s.Port > maxPort {
-				return errFlow
+				return invalid(errFlow)
 			}
 			if s.To != "LOCAL" && s.To != "OWNER" {
 				level, at, ok := parseAddress(s.To)
 				if !ok || !w.In(at) {
-					return errFlow
+					return invalid(errFlow)
 				}
 				if level == "T4" && !validCoreRequest(scope, *s.Port, n) {
-					return errAccess
+					return invalid(errAccess)
 				}
 			}
 		case "set", "not", "known", "denied", "accepted", "failed", "none":
 			if n != 1 || s.As == "" {
-				return errFlow
+				return invalid(errFlow)
 			}
 		case "min", "max", "add", "sub", "eq", "lt", "gt", "le", "ge", "and", "or":
 			if n != 2 || s.As == "" {
-				return errFlow
+				return invalid(errFlow)
 			}
 		default:
-			return errFlow
+			return invalid(errFlow)
 		}
 		if s.As != "" {
 			bound[s.As] = true

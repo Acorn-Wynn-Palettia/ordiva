@@ -187,7 +187,7 @@ func (w *World) View(v Viewer) View {
 		if c.Owner != "" && c.Owner != v.Player || c.Do == "clock" && w.ClockHidden {
 			continue
 		}
-		if c.Scope == "T4" || c.Scope == "T1" {
+		if c.Scope == "T4" || c.Scope == "T1" && c.Flow == nil {
 			if !v.Debug || !v.Intel {
 				continue
 			}

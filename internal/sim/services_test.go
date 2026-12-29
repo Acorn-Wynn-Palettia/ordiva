@@ -475,3 +475,128 @@ func TestServiceModesAndGuards(t *testing.T) {
 		t.Fatal("stale target")
 	}
 }
+
+func TestServiceSettingsNeverReuseTrace(t *testing.T) {
+	w, u, h, id := deliveryFixture(t)
+	w.Step()
+	receipt := u.Services.Last
+	if receipt == nil || !receipt.OK {
+		t.Fatal(receipt)
+	}
+	if r := w.Command("p1", Command{Op: "parameters", Actor: u.ID, Card: id, Goods: Stock{"batch": 26}}, false); !r.OK || u.Services.Run != nil || u.Services.Last != receipt {
+		t.Fatal("wrong execution highlighted after changing effective values", r)
+	}
+	w.Step()
+	actorConfig(t, w, u, "STATIC", h.ID)
+	if u.Services.Run != nil || u.Services.Last != receipt {
+		t.Fatal("stale MAIN trace or lost settlement")
+	}
+}
+
+func TestServiceRegistrationPreservesUnrelatedPresetCache(t *testing.T) {
+	w := fixture(t, "tutorial")
+	cmd := Command{Op: "generate", Actor: "u1", Mode: "mock", Goal: "带回 30"}
+	first := w.Command("p1", cmd, false)
+	if !first.OK || first.Cached {
+		t.Fatal(first)
+	}
+	equipService(t, w, w.Core(0).ID, receiveCard)
+	second := w.Command("p1", cmd, false)
+	if !second.OK || !second.Cached || first.Card != second.Card || w.Players["p1"].Generated != 1 {
+		t.Fatal("unrelated registration charged for the same old rule", second)
+	}
+}
+
+func TestServiceCollectionChecksEquippedCapability(t *testing.T) {
+	for _, n := range []int{24, 51} {
+		w := fixture(t, "tutorial")
+		u := w.Units["u1"]
+		u.At = u.Source
+		w.cell(u.Source).Values[Money] = 100
+		equipService(t, w, u.ID, tinyFlow(fmt.Sprintf(`{"Op":"pos","To":"(0,0,0,0,0)","Port":6,"Args":["%d"],"As":"q"},{"Op":"return","Args":["q"]}`, n)))
+		w.Step()
+		if n == 24 {
+			if u.Cargo != 24 || !u.Services.Last.OK {
+				t.Fatal(u.Services.Run)
+			}
+		} else if u.Services.Run.Status != "denied" || u.Cargo != 0 || u.Bag[Money] != 8 || u.Services.Last != nil {
+			t.Fatal("service ignored per-collection limit", u.Services.Run)
+		}
+	}
+}
+
+func TestServiceMovingOwnerAndFixedAddress(t *testing.T) {
+	w := fixture(t, "tutorial")
+	u, h := w.Units["u1"], w.Core(0)
+	equipService(t, w, u.ID, `{"Format":"card-2","Name":"Locator","Desc":"Supply own X","Params":[],"Entries":[{"Port":2,"Access":"team","Inputs":[],"Steps":[{"Op":"return","Args":["@x"]}]}]}`)
+	equipService(t, w, h.ID, tinyFlow(fmt.Sprintf(`{"Op":"pos","To":"T2@%d,%d","Port":2,"Args":[],"As":"there"},{"Op":"pos","To":"OWNER","Port":2,"Args":[],"As":"mobile"},{"Op":"return","Args":["mobile"]}`, u.At.X, u.At.Y)))
+	actorConfig(t, w, h, "MAIN", u.ID)
+	w.Step()
+	if h.Services.Run.Value != u.At.X || h.Services.Run.Steps[0].Value != u.At.X {
+		t.Fatal(h.Services.Run)
+	}
+	u.At = u.Source
+	w.Step()
+	r := h.Services.Run
+	if r.Status != "number" || r.Value != u.At.X || r.Steps[0].Status != "unavailable" || r.Steps[1].Provider != u.ID {
+		t.Fatal("OWNER failed to follow the entity or fixed position moved", r)
+	}
+}
+
+func TestServiceAcyclicWorkBound(t *testing.T) {
+	for _, burst := range []int{1, 8} {
+		w := fixture(t, "tutorial")
+		call := `{"Op":"pos","To":"LOCAL","Port":1,"Args":[]}`
+		body := strings.TrimSuffix(strings.Repeat(call+",", 28), ",")
+		leaf := strings.Repeat(`{"Op":"set","Args":["1"],"As":"n"},`, burst-1) + `{"Op":"return","Args":["1"]}`
+		draft := strings.TrimSuffix(tinyFlow(body), "]}") + `,{"Port":1,"Access":"local","Inputs":[],"Steps":[` + leaf + `]}]}`
+		u := w.Units["u1"]
+		equipService(t, w, u.ID, draft)
+		w.Step()
+		if r := u.Services.Run; r.Status != "fault" || r.Fault != "limit" || len(r.Steps) > maxRunSteps || len(r.Settled) != 0 || burst == 8 && len(r.Steps) != maxRunSteps {
+			t.Fatal("unbounded invocation or wrong fault", r)
+		}
+	}
+}
+
+func TestServiceCompetingFunding(t *testing.T) {
+	w := fixture(t, "tutorial")
+	u, h := w.Units["u1"], w.Core(0)
+	h.Bag[Money] = 100
+	grant := strings.NewReplacer(`"receive"`, `"fund"`, `"@free"`, `"@balance"`).Replace(receiveCard)
+	equipService(t, w, h.ID, grant)
+	raw := tinyFlow(`{"Op":"pos","To":"OWNER","Port":2,"Args":["7"],"As":"grant"},{"Op":"pos","To":"(0,0,0,0,0)","Port":7,"Args":["grant","7"],"As":"ack"},{"Op":"return","Args":["ack"]}`)
+	id := equipService(t, w, u.ID, raw)
+	built := w.produce(one("p1", Command{Actor: h.ID, Kind: "courier", At: h.At.Add(Pos{-1, 0}), Cards: []string{id}}))
+	if !built.OK {
+		t.Fatal(built)
+	}
+	v := w.Units[built.ID]
+	actorConfig(t, w, u, "MAIN", h.ID)
+	actorConfig(t, w, v, "MAIN", h.ID)
+	h.Bag[Money] = 15
+	w.Step()
+	// Both saw the same seven spendable credits. No single grant permits
+	// reducing the base's balance below eight.
+	if u.Services.Run.Status != "accepted" || v.Services.Run.Status != "accepted" || u.Services.Last.OK == v.Services.Last.OK || u.Bag[Money]+v.Bag[Money] != 22 || h.Bag[Money] != 8 || u.Services.Last.Fee+v.Services.Last.Fee != 1 {
+		t.Fatal("competing draw exceeded the grant", u.Services.Last, v.Services.Last, h.Bag)
+	}
+}
+
+func TestServiceScopedNavigation(t *testing.T) {
+	w := fixture(t, "tutorial")
+	u, h := w.Units["u1"], w.Core(0)
+	destination := h.At.Add(Pos{1, 1})
+	equipService(t, w, u.ID, tinyFlow(fmt.Sprintf(`{"Op":"pos","To":"(0,0,0,0,0)","Port":5,"Args":["%d","%d","0"],"As":"move"},{"Op":"return","Args":["move"]}`, destination.X, destination.Y)))
+	w.Step()
+	if u.Services.Run.Status != "denied" || u.Bag[Money] != 8 || u.At == destination {
+		t.Fatal("linked routing used outside a trip", u.Services.Run)
+	}
+	if r := w.load(one("p1", Command{Actor: u.ID, Cards: []string{"route"}})); !r.OK {
+		t.Fatal(r)
+	}
+	w.Step()
+	if u.At != destination || u.Bag[Money] != 7 || !u.Services.Last.OK {
+		t.Fatal("independent route not honored", u.Services.Run)
+	}
+}

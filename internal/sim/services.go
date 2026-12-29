@@ -101,6 +101,8 @@ func (w *World) configureServices(e *Entity, c Command) Result {
 		} else {
 			s.Params[c.Card] = maps.Clone(c.Goods)
 		}
+		// A trace describes the old bindings. The actual settlement still stands.
+		s.Run = nil
 		return Yes("已更新此实体的卡片参数")
 	}
 	if c.Mode != "STATIC" && (c.Mode != "MAIN" || !w.canRun(s)) {
@@ -112,7 +114,7 @@ func (w *World) configureServices(e *Entity, c Command) Result {
 			return No(errBinding.Error())
 		}
 	}
-	s.Mode, s.OwnerID = c.Mode, c.Target
+	s.Mode, s.OwnerID, s.Run = c.Mode, c.Target, nil
 	return Yes("已更新运行模式与所属实体")
 }
 
