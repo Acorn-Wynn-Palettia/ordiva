@@ -116,6 +116,7 @@ def add_unit(g, kind, x, y, home, card=None, side="me"):
         "hp": BLUEPRINTS[kind]["hp"],
         "fuel": FULL if kind in ("guard", "worker") else 0,
         "cargo": 0,
+        "gather": None,
         "material": "",
         "cards": [card, None, None],
         "mode": "main" if card else "static",
@@ -174,6 +175,11 @@ def _land(cx, cy, rng, starter):
             patch.append(cell)
             if len(patch) > amount:
                 break
+    # Two near deposits and groves have open road approaches from the dock.
+    # Do not make a playable starting economy depend on a random pond.
+    if not starter:
+        tiles[-3, -1] = tiles[3, -1] = "crystal"
+        tiles[-1, 3] = "tree"
     tiles[-1, -3] = "tree"
     tiles[3, 1] = "tree"
     return (cx + sx, cy + sy), [

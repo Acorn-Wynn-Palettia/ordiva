@@ -1,0 +1,480 @@
+import { useState } from 'react'
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  Check,
+  Copy,
+  FileJson,
+  Pencil,
+  Plus,
+  Save,
+  SquareStack,
+  Trash2,
+  WandSparkles,
+} from 'lucide-react'
+import { generate, preflight, promptFor } from './cards'
+import { hostRequest } from './transport'
+import { Icon, Modal, NumberField, Tabs, Tool, cardName, useUI } from './ui'
+import type { Card, CardRule, Kind, Unit } from './model'
+import type { T } from './i18n'
+
+function condition(t: T, k: string) {
+  return t(k === 'cargo' ? 'cargoCondition' : k)
+}
+function RuleRows({ card }: { card: Card }) {
+  const { t } = useUI()
+  return (
+    <div className="rules">
+      {card.rules.map((r, i) => (
+        <div className="row rule" key={i}>
+          <span>
+            {condition(t, r.when)} {r.n || ''}
+          </span>
+          <ArrowRight size={15} />
+          <b>{t(r.do)}</b>
+        </div>
+      ))}
+    </div>
+  )
+}
+type Props = { unit?: Unit; port: number }
+export function CardsDialog({ unit, port }: Props) {
+  const { t, d, send, close, notify } = useUI()
+  const restricted = unit && !(unit.kind === 'core' && port > 0)
+  const [target, setTarget] = useState<Kind>(
+    unit?.cards[port] ? d.world.library[unit.cards[port]]?.target : unit?.kind || 'worker'
+  )
+  const [tab, setTab] = useState('library')
+  const [card, setCard] = useState<Card>()
+  const [chosen, choose] = useState<string>(unit?.cards[port] || '')
+  const [json, showJson] = useState('')
+  const { world: g, rules } = d
+  function changeTarget(k: Kind) {
+    setTarget(k)
+    choose('')
+    setCard(undefined)
+    showJson('')
+  }
+  function edit(k?: string) {
+    const c = g.library[k || rules.defaults[target]!]
+    setCard({ ...c, name: k ? cardName(k, d, t) : t('sampleCard') })
+    setTab('editor')
+  }
+  function added(k: string) {
+    setTarget(g.library[k]?.target || target)
+    choose(k)
+    setTab('library')
+    notify(t('savedCard'))
+  }
+  async function equip(k: string | null) {
+    if (!unit) return
+    if (await send({ op: 'load', id: unit.id, card: k, port })) {
+      close()
+      notify(t(k ? 'loaded' : 'unloaded', port))
+    }
+  }
+  const entries = Object.entries(g.library)
+    .filter(([, c]) => c.target === target)
+    .sort(([a], [b]) => Number(b === rules.defaults[target]) - Number(a === rules.defaults[target]))
+  const active = g.library[chosen]?.target === target ? chosen : entries[0]?.[0]
+  const selected = g.library[active]
+  return (
+    <Modal icon={SquareStack} title={t('deck') + (unit ? ' · ' + t('port', port) : '')} wide>
+      <div className="stack">
+        <Tabs active={tab} items={['library', 'editor', 'generate']} set={setTab} />
+        <div className="row wraps">
+          <div className="row grow">
+            <Icon name={target} size={33} />
+            <b>{t('type')}</b>
+            <select
+              aria-label={t('type')}
+              value={target}
+              disabled={!!restricted}
+              onChange={(e) => changeTarget(e.target.value as Kind)}
+            >
+              {Object.keys(rules.operations).map((k) => (
+                <option key={k} value={k}>
+                  {t(k)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <span className="cost">
+            <Icon name="chip" size={21} />
+            {g.chips}
+          </span>
+        </div>
+        {tab === 'library' && (
+          <div className="collection">
+            <div className="cardList">
+              {entries.map(([k]) => (
+                <button
+                  key={k}
+                  className="choice"
+                  aria-pressed={active === k}
+                  onClick={() => {
+                    choose(k)
+                    showJson('')
+                  }}
+                >
+                  <span>{cardName(k, d, t)}</span>
+                  {unit?.cards[port] === k && <Check size={16} />}
+                </button>
+              ))}
+              <button className="soft" onClick={() => edit()}>
+                <Plus size={17} />
+                {t('newCard')}
+              </button>
+            </div>
+            {selected && (
+              <div className="cardView stack">
+                <div className="row">
+                  <h3 className="grow">{cardName(active, d, t)}</h3>
+                  <small>{t(rules.presets.includes(active) ? 'preset' : 'custom')}</small>
+                </div>
+                <RuleRows card={selected} />
+                <div className="row wraps">
+                  <button className="soft" onClick={() => edit(active)}>
+                    <Pencil size={16} />
+                    {t('edit')}
+                  </button>
+                  <button
+                    className="soft"
+                    onClick={() => showJson(json ? '' : JSON.stringify(selected, null, 2))}
+                  >
+                    <FileJson size={16} />
+                    {t('viewJson')}
+                  </button>
+                </div>
+                {json && (
+                  <textarea
+                    aria-label={t('viewJson')}
+                    readOnly
+                    value={json}
+                    onFocus={(e) => e.target.select()}
+                  />
+                )}
+                <p>{t('portHelp', rules.chipFee)}</p>
+                {unit ? (
+                  <div className="row wraps">
+                    <button
+                      className="primary grow"
+                      disabled={unit.cards[port] === active}
+                      onClick={() => equip(active)}
+                    >
+                      {t('useCard')}
+                      <Icon name="chip" size={21} />
+                      {rules.chipFee}
+                    </button>
+                    {unit.cards[port] && (
+                      <button className="soft" onClick={() => equip(null)}>
+                        {t('removeCard')}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <p>{t('equipHint')}</p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {tab === 'editor' && (
+          <Editor
+            card={card || { ...g.library[rules.defaults[target]!], name: t('sampleCard') }}
+            update={setCard}
+            added={added}
+          />
+        )}
+        {tab === 'generate' && <Workshop key={target} target={target} base={card} added={added} />}
+      </div>
+    </Modal>
+  )
+}
+
+function Editor({
+  card,
+  update,
+  added,
+}: {
+  card: Card
+  update: (c: Card) => void
+  added: (k: string) => void
+}) {
+  const { t, d, send } = useUI()
+  const allowed = [
+    ...d.rules.operations[card.target]!,
+    ...d.rules.common,
+    ...(card.target === 'core' ? [] : ['owner']),
+  ]
+  const rows = card.rules
+  function set(rules: CardRule[]) {
+    update({ ...card, rules })
+  }
+  function change(i: number, r: Partial<CardRule>) {
+    set(rows.map((v, j) => (j === i ? { ...v, ...r } : v)))
+  }
+  function move(i: number, n: number) {
+    const a = rows.slice()
+    ;[a[i], a[n]] = [a[n], a[i]]
+    set(a)
+  }
+  async function save() {
+    const result = await send({ op: 'register', card: { ...card, name: card.name.trim() } })
+    if (result?.result) added(String(result.result))
+  }
+  return (
+    <div className="stack">
+      <label>
+        {t('cardName')}
+        <input
+          value={card.name}
+          maxLength={32}
+          onChange={(e) => update({ ...card, name: e.target.value })}
+        />
+      </label>
+      <p>{t('rulesHelp')}</p>
+      {rows.map(({ when, n, do: action }, i) => {
+        const last = i === rows.length - 1
+        return (
+          <div className="ruleEdit row wraps" key={i}>
+            <select
+              disabled={last}
+              aria-label={t('express')}
+              value={when}
+              onChange={(e) =>
+                change(i, { when: e.target.value, n: d.rules.queries[e.target.value] ? 1 : 0 })
+              }
+            >
+              {Object.keys(d.rules.queries)
+                .filter(
+                  (k) =>
+                    (last ? k === 'always' : k !== 'always') &&
+                    (k !== 'cargo' || card.target === 'worker')
+                )
+                .map((k) => (
+                  <option key={k} value={k}>
+                    {condition(t, k)}
+                  </option>
+                ))}
+            </select>
+            {!!d.rules.queries[when] && (
+              <NumberField
+                label=""
+                n={n}
+                min={1}
+                max={d.rules.queries[when]}
+                set={(n) => change(i, { n })}
+              />
+            )}
+            <ArrowRight size={16} />
+            <select
+              value={action}
+              aria-label={t('then')}
+              onChange={(e) => change(i, { do: e.target.value })}
+            >
+              {allowed.map((k) => (
+                <option key={k} value={k}>
+                  {t(k)}
+                </option>
+              ))}
+            </select>
+            {!last && (
+              <div className="row tight">
+                <Tool
+                  icon={ArrowUp}
+                  className="small"
+                  label={t('up')}
+                  disabled={!i}
+                  onClick={() => move(i, i - 1)}
+                />
+                <Tool
+                  icon={ArrowDown}
+                  className="small"
+                  label={t('down')}
+                  disabled={i >= rows.length - 2}
+                  onClick={() => move(i, i + 1)}
+                />
+                <Tool
+                  icon={Trash2}
+                  className="small danger"
+                  label={t('remove')}
+                  onClick={() => set(rows.filter((_, j) => i !== j))}
+                />
+              </div>
+            )}
+          </div>
+        )
+      })}
+      <div className="row buttons">
+        <button
+          className="soft"
+          disabled={rows.length >= 8}
+          onClick={() =>
+            set([...rows.slice(0, -1), { when: 'lowFunds', n: 80, do: 'wait' }, rows.at(-1)!])
+          }
+        >
+          <Plus size={16} />
+          {t('addRule')}
+        </button>
+        <button className="primary" onClick={save}>
+          <Save size={16} />
+          {t('saveCard')}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function Workshop({ target, base, added }: { target: Kind; base?: Card; added: (k: string) => void }) {
+  const { t, lang, d, send, notify, refreshHost } = useUI()
+  const [route, setRoute] = useState('external'),
+    [goal, setGoal] = useState(''),
+    [text, setText] = useState('')
+  const [model, setModel] = useState(''),
+    [url, setURL] = useState(''),
+    [key, setKey] = useState(''),
+    [loading, busy] = useState(false)
+  const [host, setHost] = useState(d.host)
+  const local = route === 'local'
+  const prompt = promptFor(d, target, goal, t, lang, base)
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(prompt)
+      notify(t('copied'))
+    } catch {
+      notify(t('clipboard'), true)
+    }
+  }
+  async function call() {
+    busy(true)
+    try {
+      if (route === 'host') {
+        const out = await hostRequest(prompt, target)
+        setHost(out.host)
+        refreshHost(out.host)
+        setText(JSON.stringify(out.card, null, 2))
+      } else {
+        const answer = await generate(url, key, model, prompt, local)
+        const { raw, card } = preflight(answer)
+        if (card.target !== target) throw new Error('wrongKind')
+        setText(raw)
+      }
+    } catch (e) {
+      notify(t((e as Error).message), true)
+    } finally {
+      busy(false)
+    }
+  }
+  async function submit() {
+    try {
+      const { raw, card } = preflight(text)
+      if (card.target !== target) throw new Error('wrongKind')
+      const res = await send({ op: 'register', text: raw })
+      if (res?.result) added(String(res.result))
+    } catch (e) {
+      notify(t((e as Error).message), true)
+    }
+  }
+  return (
+    <div className="stack workshop">
+      <Tabs
+        items={['external', 'api', 'local', 'host']}
+        active={route}
+        set={(k) => {
+          if (!loading) {
+            setRoute(k)
+            setURL(k === 'local' ? 'http://127.0.0.1:11434/v1' : '')
+            setKey('')
+            setModel('')
+            setText('')
+          }
+        }}
+      />
+      <label>
+        {t('goal')}
+        <input value={goal} maxLength={500} onChange={(e) => setGoal(e.target.value)} />
+      </label>
+      {route === 'external' ? (
+        <>
+          <p>{t('externalHelp')}</p>
+          <label>
+            {t('prompt')}
+            <textarea readOnly value={prompt} onFocus={(e) => e.target.select()} />
+          </label>
+          <button className="soft" onClick={copy}>
+            <Copy size={16} />
+            {t('copy')}
+          </button>
+        </>
+      ) : (
+        <>
+          {route === 'host' ? (
+            host?.enabled ? (
+              <div className="row">
+                <p className="grow">{t('hostHelp', host.fee)}</p>
+                <Icon name="token" size={24} />
+                {host.tokens}
+              </div>
+            ) : (
+              <p>{t('noHost')}</p>
+            )
+          ) : (
+            <>
+              <p>
+                {t(local ? 'localHelp' : 'apiHelp')} {t('private')}
+              </p>
+              <label>
+                {t('endpoint')}
+                <input
+                  type="url"
+                  value={url}
+                  onChange={(e) => setURL(e.target.value)}
+                  autoComplete="off"
+                  placeholder="https://…/v1"
+                />
+              </label>
+              <div className="fields">
+                <label>
+                  {t('model')}
+                  <input value={model} onChange={(e) => setModel(e.target.value)} autoComplete="off" />
+                </label>
+                <label>
+                  {t('key')}
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={key}
+                    onChange={(e) => setKey(e.target.value)}
+                  />
+                </label>
+              </div>
+            </>
+          )}
+          <button
+            className="soft"
+            disabled={loading || (route === 'host' && !host?.enabled)}
+            onClick={call}
+          >
+            <WandSparkles size={17} />
+            {t(loading ? 'busyGenerating' : 'submit')}
+          </button>
+        </>
+      )}
+      <label>
+        {t('paste')}
+        <textarea
+          value={text}
+          spellCheck={false}
+          maxLength={8192}
+          onChange={(e) => setText(e.target.value)}
+        />
+      </label>
+      <button className="primary" disabled={loading || !text.trim()} onClick={submit}>
+        {t('import')}
+        <ArrowRight size={17} />
+      </button>
+    </div>
+  )
+}

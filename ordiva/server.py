@@ -88,7 +88,7 @@ class Handler(BaseHTTPRequestHandler):
             "Content-Security-Policy",
             "default-src 'self'; frame-ancestors 'none'; "
             "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-            "connect-src 'self' https: http://127.0.0.1:* http://localhost:* http://[::1]:*; "
+            "connect-src 'self' https: http://127.0.0.1:* http://localhost:*; "
             "object-src 'none'; base-uri 'none'",
         )
         self.end_headers()

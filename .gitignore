@@ -18,3 +18,4 @@ out/
 .vite/
 playwright-report/
 test-results/
+dist-web/

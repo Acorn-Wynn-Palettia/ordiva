@@ -1,0 +1,748 @@
+import { useState } from 'react'
+import {
+  Dices,
+  Trash2,
+  HeartPulse,
+  ArrowRight,
+  ArrowLeft,
+  Shield,
+  BookOpen,
+  Settings2,
+  FlaskConical,
+  Map,
+  ScrollText,
+  Crosshair,
+  Flag,
+  Layers,
+  Check,
+  Plus,
+  Volume2,
+  PanelLeft,
+  House,
+  Route,
+  ChevronRight,
+  X,
+  BookOpenText,
+  Target,
+  RotateCcw,
+  Play,
+  SquareStack,
+  Pause,
+  Anvil,
+  Hand,
+} from 'lucide-react'
+import { Cost, Icon, Modal, NumberField, Tool, cardName, useUI } from './ui'
+import {
+  keyOf,
+  local,
+  movable,
+  roomName,
+  roomOf,
+  same,
+  type Room,
+  type Point,
+  type Mode,
+  type Unit,
+} from './model'
+import type { Lang } from './i18n'
+import { standalone } from './transport'
+
+export function Worlds({ start }: { start: (slot: number, mode?: Mode, seed?: number) => void }) {
+  const { t, d } = useUI()
+  const [chosen, choose] = useState<number>()
+  const [mode, setMode] = useState<Mode>('tutorial')
+  const [seed, setSeed] = useState(() => Math.floor(Math.random() * 1000000))
+  const [confirmed, confirm] = useState(false)
+  return (
+    <Modal title={t('worlds')} icon={PanelLeft}>
+      {chosen === undefined ? (
+        <div className="stack">
+          {d.slots.map((s, i) => (
+            <div className="row saveRow" key={i}>
+              <Icon
+                name={
+                  s
+                    ? (['core', 'guard', 'tree'] as const)[
+                        ['tutorial', 'frontier', 'peaceful'].indexOf(s.mode)
+                      ]
+                    : 'site'
+                }
+                size={48}
+              />
+              <div className="grow">
+                <strong>
+                  {t('slot', i + 1)} {String(i) === d.slot ? '· ' + t('current') : ''}
+                </strong>
+                <p>{s ? t(s.mode) + ' · ' + t('tick', s.tick) + ' · ' + t(s.state) : t('empty')}</p>
+              </div>
+              {s && d.slot !== String(i) && (
+                <button className="primary" onClick={() => start(i)}>
+                  {t('loadSave')}
+                </button>
+              )}
+              <button className="soft" onClick={() => choose(i)}>
+                <Plus size={17} />
+                {t('newWorld')}
+              </button>
+            </div>
+          ))}
+          <p>{t(standalone ? 'localSave' : 'desktopSave')}</p>
+        </div>
+      ) : (
+        <div className="stack">
+          <button
+            className="inline"
+            onClick={() => {
+              choose(undefined)
+              confirm(false)
+            }}
+          >
+            <ArrowLeft size={16} />
+            {t('slot', chosen + 1)}
+          </button>
+          {(['tutorial', 'frontier', 'peaceful'] as Mode[]).map((m, i) => (
+            <button key={m} className="row choice" aria-pressed={mode === m} onClick={() => setMode(m)}>
+              <Icon name={(['core', 'guard', 'tree'] as const)[i]} size={52} />
+              <span className="grow">
+                <strong>{t(m)}</strong>
+                <small>{t(m + 'Desc')}</small>
+              </span>
+              {mode === m && <Check />}
+            </button>
+          ))}
+          <div className="row">
+            <NumberField label={t('seed')} n={seed} max={2147483647} set={setSeed} />
+            <Tool
+              icon={Dices}
+              label={t('random')}
+              className="soft"
+              onClick={() => setSeed(Math.floor(Math.random() * 1000000))}
+            />
+          </div>
+          {d.slots[chosen] && (
+            <label className="row danger">
+              <input type="checkbox" checked={confirmed} onChange={(e) => confirm(e.target.checked)} />
+              {t('confirmReplace', chosen + 1)}
+            </label>
+          )}
+          <button
+            className="primary"
+            disabled={!!d.slots[chosen] && !confirmed}
+            onClick={() => start(chosen, mode, seed)}
+          >
+            {t(d.slots[chosen] ? 'replace' : 'new')}
+            <ArrowRight size={18} />
+          </button>
+        </div>
+      )}
+    </Modal>
+  )
+}
+
+export function Settings({
+  setLang,
+  sfx,
+  setSfx,
+  reduce,
+  setReduce,
+  help,
+}: {
+  setLang: (l: Lang) => void
+  sfx: boolean
+  setSfx: (n: boolean) => void
+  reduce: boolean
+  setReduce: (b: boolean) => void
+  help: () => void
+}) {
+  const { d, t, lang, send } = useUI()
+  return (
+    <Modal title={t('settings')} icon={Settings2}>
+      <div className="stack">
+        <div className="row">
+          <strong className="grow">{t('language')}</strong>
+          <div className="tabs">
+            <button aria-pressed={lang === 'zh'} onClick={() => setLang('zh')}>
+              中文
+            </button>
+            <button aria-pressed={lang === 'en'} onClick={() => setLang('en')}>
+              English
+            </button>
+          </div>
+        </div>
+        <div className="row">
+          <Volume2 size={18} />
+          <strong className="grow">{t('sound')}</strong>
+          <button
+            className="toggle"
+            aria-label={t('sound')}
+            aria-pressed={sfx}
+            onClick={() => setSfx(!sfx)}
+          >
+            {t(sfx ? 'on' : 'off')}
+          </button>
+        </div>
+        <div className="row">
+          <Play size={18} />
+          <strong className="grow">{t('motion')}</strong>
+          <button
+            className="toggle"
+            aria-label={t('motion')}
+            aria-pressed={reduce}
+            onClick={() => setReduce(!reduce)}
+          >
+            {t(reduce ? 'on' : 'off')}
+          </button>
+        </div>
+        {d.world.mode !== 'tutorial' && (
+          <>
+            <div className="row">
+              <RotateCcw size={18} />
+              <strong className="grow">{t('offline')}</strong>
+              <button
+                className="toggle"
+                aria-label={t('offline')}
+                aria-pressed={d.away}
+                onClick={() => send({ op: 'away', enabled: !d.away })}
+              >
+                {t(d.away ? 'on' : 'off')}
+              </button>
+            </div>
+            <p>{t('offlineDesc', d.awayMax)}</p>
+          </>
+        )}
+        <button className="soft" onClick={help}>
+          <BookOpen size={18} />
+          {t('help')}
+          <ChevronRight size={17} />
+        </button>
+        <p>{t(standalone ? 'localSave' : 'desktopSave')}</p>
+        <p className="meta">
+          Ordiva · {d.version} · {t('seed')} {d.world.seed}
+        </p>
+      </div>
+    </Modal>
+  )
+}
+
+export function Help() {
+  const { t } = useUI()
+  return (
+    <Modal title={t('help')} icon={BookOpenText}>
+      <div className="stack">
+        {[
+          ['controls', 'helpControl'],
+          ['economy', 'helpEconomy'],
+          ['deck', 'helpCards'],
+          ['strategy', 'helpWorld'],
+        ].map(([k, h]) => (
+          <section key={k}>
+            <h3>{t(k)}</h3>
+            <p>{t(h)}</p>
+          </section>
+        ))}
+      </div>
+    </Modal>
+  )
+}
+
+export function Log({ jump }: { jump: (p: Point) => void }) {
+  const {
+    t,
+    d: { world: g },
+  } = useUI()
+  return (
+    <Modal title={t('log')} icon={ScrollText}>
+      <div className="stats">
+        {Object.entries(g.stats).map(([k, v]) => (
+          <div key={k}>
+            <b>{v}</b>
+            <small>{t(k)}</small>
+          </div>
+        ))}
+      </div>
+      {!g.log.length && <p>{t('logEmpty')}</p>}
+      {g.log.map((entry, i) => (
+        <div className="row logRow" key={i}>
+          <small>{t('tick', entry.tick)}</small>
+          <b className="grow">{t(entry.code, typeof entry.n === 'string' ? t(entry.n) : entry.n)}</b>
+          {entry.pos && (
+            <Tool
+              icon={Crosshair}
+              className="circle"
+              label={t('locate')}
+              onClick={() => jump({ x: entry.pos![0], y: entry.pos![1] })}
+            />
+          )}
+        </div>
+      ))}
+    </Modal>
+  )
+}
+
+export function Lab({ room }: { room: Room }) {
+  const { t, d, send, notify } = useUI()
+  const [name, setName] = useState(t('sampleName'))
+  const [credit, setCredit] = useState(10),
+    [wood, setWood] = useState(1),
+    [value, setValue] = useState(14)
+  const total = credit + wood * 8
+  async function create() {
+    const ok = await send({ op: 'recipe', room: room.id, name: name.trim(), credit, wood, value })
+    if (ok) {
+      setName('')
+      notify(t('registered'))
+    }
+  }
+  return (
+    <Modal title={t('resources')} icon={FlaskConical}>
+      <div className="stack">
+        <div className="row">
+          <strong className="grow">{t('room', roomName(room))}</strong>
+          <Cost price={{ credit: room.credit, wood: room.wood, alloy: room.alloy }} />
+        </div>
+        <div className="subpanel stack">
+          <h3>{t('invent')}</h3>
+          <label>
+            {t('newName')}
+            <input value={name} maxLength={16} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <div className="fields">
+            <NumberField label={t('credit')} n={credit} max={200} min={1} set={setCredit} />
+            <NumberField label={t('wood')} n={wood} max={12} set={setWood} />
+            <NumberField label={t('value')} n={value} max={200} min={2} set={setValue} />
+          </div>
+          <strong className={total <= value ? 'danger' : ''}>{t('worth', total, value)}</strong>
+          <p>{t('registerInfo')}</p>
+          <button
+            className="primary"
+            disabled={total <= value || value < 2 || credit < 1 || !name.trim() || !room.core}
+            onClick={create}
+          >
+            {t('recipe')}
+            <Plus size={18} />
+          </button>
+        </div>
+        {Object.entries(d.world.blueprints).map(([k, s]) => (
+          <div className="row wraps" key={k}>
+            <span className="grow">
+              <b>
+                {k} × {room.custom[k] || 0}
+              </b>
+              <small>
+                {t('value')} {s.value}
+              </small>
+            </span>
+            <button className="soft" onClick={() => send({ op: 'make', room: room.id, name: k })}>
+              {t('make')} <Cost price={s} />
+            </button>
+            <button
+              className="soft"
+              disabled={!room.custom[k]}
+              onClick={() => send({ op: 'recycle', room: room.id, name: k })}
+            >
+              {t('recycle')}
+            </button>
+          </div>
+        ))}
+      </div>
+    </Modal>
+  )
+}
+
+export function WorldMap({ room, go }: { room: Room; go: (r: Room) => void }) {
+  const {
+    d: { world: g },
+    t,
+  } = useUI()
+  return (
+    <Modal title={t('overview')} icon={Map}>
+      <div className="stack">
+        <div className={'worldGrid ' + (g.mode === 'tutorial' ? 'single' : '')}>
+          {Object.values(g.rooms).map((r) => (
+            <button
+              key={r.id}
+              className="region"
+              aria-pressed={room.id === r.id}
+              style={g.mode === 'tutorial' ? {} : { gridColumn: r.cx / 15 + 2, gridRow: r.cy / 15 + 2 }}
+              onClick={() => go(r)}
+            >
+              <b>{roomName(r)}</b>
+              <svg viewBox="0 0 150 150">
+                <rect width={150} height={150} fill="#82acb0" rx="7" />
+                {g.mode === 'tutorial' ? (
+                  <rect width="150" height="150" fill="#b2d576" rx={7} />
+                ) : (
+                  g.seen.map((k) => {
+                    const [x, y] = k.split(',').map(Number)
+                    return roomOf({ x, y }) === r.id ? (
+                      <rect
+                        key={k}
+                        x={(local(x) + 7) * 10}
+                        y={(local(y) + 7) * 10}
+                        width="10.1"
+                        height="10.1"
+                        fill="#b2d576"
+                      />
+                    ) : null
+                  })
+                )}
+                {g.tiles
+                  .filter((o) => roomOf(o) === r.id)
+                  .map((o) => (
+                    <rect
+                      key={keyOf(o)}
+                      x={(local(o.x) + 7) * 10}
+                      y={(local(o.y) + 7) * 10}
+                      width={10}
+                      height={10}
+                      rx={2}
+                      fill={
+                        { water: '#2bbccf', crystal: '#ffbc26', tree: '#348869', rock: '#758785' }[
+                          o.kind
+                        ]
+                      }
+                    />
+                  ))}
+                {Object.values(g.units)
+                  .filter((u) => roomOf(u) === r.id)
+                  .map((u) => (
+                    <circle
+                      key={u.id}
+                      cx={(local(u.x) + 7) * 10 + 5}
+                      cy={(local(u.y) + 7) * 10 + 5}
+                      r={u.kind === 'core' ? 7 : 4.7}
+                      stroke="#174f56"
+                      strokeWidth="1.5"
+                      fill={u.side === 'me' ? '#fff' : '#ff6845'}
+                    />
+                  ))}
+                {!r.core && (
+                  <path
+                    d={
+                      'M' +
+                      ((local(r.x) + 7) * 10 + 5) +
+                      ' ' +
+                      ((local(r.y) + 7) * 10 + 5) +
+                      ' v-19 l13 6 -13 5'
+                    }
+                    stroke="#24495a"
+                    strokeWidth={2}
+                    fill="#ff9941"
+                  />
+                )}
+              </svg>
+              <small>{t(r.core ? 'core' : 'site')}</small>
+            </button>
+          ))}
+        </div>
+        <p>{t(g.mode === 'tutorial' ? 'tutorialDesc' : 'mapHelp')}</p>
+      </div>
+    </Modal>
+  )
+}
+export function LayersDialog({ layer, setLayer }: { layer: string; setLayer: (s: string) => void }) {
+  const { t, d, close } = useUI()
+  return (
+    <Modal title={t('layers')} icon={Layers}>
+      <div className="layerGrid">
+        {[
+          'nature',
+          'traffic',
+          'vision',
+          'defense',
+          'credit',
+          'wood',
+          'alloy',
+          ...Object.keys(d.world.blueprints).map((k) => 'custom:' + k),
+        ].map((k) => (
+          <button
+            key={k}
+            className="choice"
+            aria-pressed={layer === k}
+            onClick={() => {
+              setLayer(k)
+              close()
+            }}
+          >
+            {k.startsWith('custom:') ? k.slice(7) : t(k)} {k === layer && <Check size={16} />}
+          </button>
+        ))}
+      </div>
+    </Modal>
+  )
+}
+
+export function Outcome({ reset }: { reset: () => void }) {
+  const {
+    d: { world: g },
+    t,
+    send,
+    close,
+  } = useUI()
+  const won = g.state === 'won'
+  return (
+    <Modal title={t('endName')} icon={Flag}>
+      <div className="outcome stack">
+        <Icon name={won ? 'beacon' : 'core'} size={108} />
+        <h2>{t(g.state)}</h2>
+        <p>{t(won ? 'endWin' : 'endLost')}</p>
+        <div className="stats">
+          {(['income', 'timber', 'kills'] as const).map((k) => (
+            <div key={k}>
+              <b>{g.stats[k]}</b>
+              <small>{t(k)}</small>
+            </div>
+          ))}
+        </div>
+        {won && (
+          <button
+            className="primary"
+            onClick={async () => {
+              if (await send({ op: 'resume' })) close()
+            }}
+          >
+            <Play size={17} />
+            {t('freePlay')}
+          </button>
+        )}
+        <button className={won ? 'soft' : 'primary'} onClick={reset}>
+          <RotateCcw size={17} />
+          {t('restart')}
+        </button>
+      </div>
+    </Modal>
+  )
+}
+
+export function Inspector({
+  cell,
+  u,
+  exit,
+  order,
+  cards,
+}: {
+  cell: Point
+  u?: Unit
+  exit: () => void
+  order: () => void
+  cards: (unit: Unit, port: number) => void
+}) {
+  const { d, t, send, notify } = useUI()
+  const [confirm, setConfirm] = useState(false)
+  const g = d.world,
+    r = g.rooms[roomOf(cell)]
+  const tile = g.tiles.find((p) => same(p, cell))
+  const kind =
+    u?.kind ||
+    tile?.kind ||
+    (!r.core && same(cell, r)
+      ? 'site'
+      : g.mode === 'tutorial' || g.seen.includes(keyOf(cell))
+        ? 'emptyCell'
+        : 'fog')
+  const plan = u && d.rules.plans[u.kind],
+    own = u?.side === 'me'
+  const id = u?.id
+  const movableUnit = u && movable(u)
+  const hasCards = u && !!d.rules.operations[u.kind]
+  const label = u && u.cards[0] === 'logger' ? 'logger' : kind
+  const command = (op: string) => send({ op, id })
+  const prices = d.rules.prices
+  return (
+    <aside className="inspector surface" aria-label={t('detail')}>
+      <div className="row inspectorHead">
+        {label !== 'fog' && label !== 'emptyCell' && label !== 'water' && (
+          <Icon name={label} size={56} />
+        )}
+        <div className="grow">
+          <h2>{t(label)}</h2>
+          <small>
+            {u ? t(u.side) + ' · ' : ''}
+            {t('room', roomName(r))} · ({local(cell.x)}, {local(cell.y)})
+          </small>
+        </div>
+        <Tool icon={X} className="circle" onClick={exit} label={t('close')} />
+      </div>
+      <div className="details stack">
+        {kind !== 'fog' && <p>{t(label + 'Desc')}</p>}
+        <div className="row meta">
+          {t('worldCoord')} ({cell.x}, {cell.y})
+        </div>
+        {tile && ['tree', 'crystal'].includes(kind) && (
+          <div className="row">
+            <b>{t('stock')}</b>
+            {tile.stock < 0 ? '?' : tile.stock}
+          </div>
+        )}
+        {kind === 'site' && (
+          <button
+            className="primary"
+            onClick={async () => {
+              if (await send({ op: 'expand', room: r.id })) exit()
+            }}
+          >
+            <Flag size={16} />
+            {t('expand')} <Cost price={prices.expand} />
+          </button>
+        )}
+        {u && plan && (
+          <>
+            <div className="specs">
+              <span>
+                <HeartPulse />
+                {t('hp')}
+              </span>
+              <b>
+                {u.hp} / {plan.hp}
+              </b>
+              {movableUnit && own && (
+                <>
+                  <span>
+                    <Route />
+                    {t('fuel')}
+                  </span>
+                  <b>
+                    {u.fuel} / {d.rules.fuel}
+                  </b>
+                </>
+              )}
+              {u.kind === 'worker' && (
+                <>
+                  <span>
+                    <SquareStack />
+                    {t('cargo')}
+                  </span>
+                  <b>{u.cargo ? u.cargo + ' ' + t(u.material) : '—'}</b>
+                </>
+              )}
+              {plan.range && (
+                <>
+                  <span>
+                    <Target />
+                    {t('range')}
+                  </span>
+                  <b>{plan.range}</b>
+                </>
+              )}
+              <span>
+                <Shield />
+                {t('sight')}
+              </span>
+              <b>{plan.sight}</b>
+              {own && hasCards && (
+                <>
+                  <span>
+                    <Play />
+                    {t('action')}
+                  </span>
+                  <b>
+                    {t(u.status)}
+                    {u.cool > 0 ? ' · ' + u.cool : ''}
+                  </b>
+                </>
+              )}
+            </div>
+            {own && (
+              <>
+                {u.kind === 'core' && (
+                  <button className="soft" onClick={() => send({ op: 'chips', room: u.home })}>
+                    <Icon name="chip" size={19} />
+                    {t('chips')}
+                    <Cost price={prices.chips} />
+                  </button>
+                )}
+                {u.kind === 'forge' && (
+                  <button className="soft" disabled={!!u.cool} onClick={() => command('smelt')}>
+                    <Anvil size={16} />
+                    {t('smelt')}
+                    <Cost price={prices.smelt} />
+                  </button>
+                )}
+                {hasCards && (
+                  <>
+                    <div className="row">
+                      <strong className="grow">{t('deck')}</strong>
+                      <button
+                        className="inline"
+                        disabled={!u.cards[0]}
+                        onClick={() =>
+                          send({ op: 'mode', id, mode: u.mode === 'main' ? 'static' : 'main' })
+                        }
+                      >
+                        {u.mode === 'main' ? <Pause size={15} /> : <Play size={15} />}
+                        {t(u.mode)}
+                      </button>
+                    </div>
+                    <div className="ports">
+                      {u.cards.map((key, i) => (
+                        <button key={i} onClick={() => cards(u, i)} aria-label={t('port', i)}>
+                          <span>{i}</span>
+                          {cardName(key, d, t)}
+                          <ChevronRight size={15} />
+                        </button>
+                      ))}
+                    </div>
+                    {!!u.trace.length && (
+                      <small>
+                        {t('trace')} {u.trace.map(([who, port]) => '#' + who + '∶' + port).join(' → ')}
+                      </small>
+                    )}
+                  </>
+                )}
+                {(movableUnit || u.kind === 'tower') && (
+                  <div className="row buttons">
+                    <button className="primary" onClick={order}>
+                      <Hand size={16} />
+                      {t('manual')}
+                    </button>
+                    {movableUnit && (
+                      <button
+                        className="soft"
+                        onClick={() => send({ op: 'order', id, action: u.order ? 'cancel' : 'home' })}
+                      >
+                        <House size={16} />
+                        {t(u.order ? 'cancelOrder' : 'return')}
+                      </button>
+                    )}
+                  </div>
+                )}
+                {u.hp < plan.hp && (
+                  <button className="soft" onClick={() => command('repair')}>
+                    {t('repair')} <Cost price={prices.repair} />
+                  </button>
+                )}
+                {u.kind !== 'core' &&
+                  (confirm ? (
+                    <div className="stack">
+                      <p>{t('confirmScrap')}</p>
+                      <div className="row">
+                        <button className="soft grow" onClick={() => setConfirm(false)}>
+                          {t('cancel')}
+                        </button>
+                        <button
+                          className="primary alert grow"
+                          onClick={async () => {
+                            if (await command('scrap')) {
+                              exit()
+                              notify(t('done'))
+                            }
+                          }}
+                        >
+                          {t('confirm')}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button className="inline danger" onClick={() => setConfirm(true)}>
+                      <Trash2 size={15} />
+                      {t('scrap')}
+                    </button>
+                  ))}
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </aside>
+  )
+}

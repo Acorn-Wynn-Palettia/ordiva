@@ -1,0 +1,536 @@
+import { useEffect, useRef } from 'react'
+import { diamond, H, ink, line, noise, oval, box, sprite, W, type Ctx } from './art'
+import { cells, glint, glow, makeLand, project, sky } from './terrain'
+import {
+  distance,
+  keyOf,
+  placeError,
+  roomOf,
+  same,
+  type Build,
+  type Cell,
+  type Layer,
+  type Point,
+  type Room,
+  type Rules,
+  type Sprite,
+  type Unit,
+  type World,
+} from './model'
+
+type BoardProps = {
+  g: World
+  rules: Rules
+  rev: number
+  room: Room
+  selected?: Point
+  build?: Build
+  order: boolean
+  layer: Layer
+  zoom: number
+  reset: number
+  speed: number
+  reduce: boolean
+  onCell: (p: Point) => void
+  onZoom: (n: number) => void
+  onHover: (p?: Point) => void
+  onCancel: () => void
+  label: string
+}
+
+export function framing(w: number, h: number, zoom: number) {
+  const tiny = w < 740,
+    flat = h < 570 && (w >= 740 || h < 480)
+  const top = flat ? 55 : tiny ? 215 : 85,
+    bottom = flat ? 79 : tiny ? 140 : 119
+  // Give fingers room to hit the center tiles. A pinch out reveals all edges.
+  const width = tiny && !flat ? Math.min(820, w * 1.82) : w - 80
+  const scale = Math.max(0.18, Math.min(width / 1440, (h - top - bottom) / 803, 1.7)) * zoom
+  return { s: scale, ox: w / 2, oy: top + (h - top - bottom) / 2 - scale * 35 }
+}
+const spriteCache = new Map<string, HTMLCanvasElement>()
+function paint(c: Ctx, key: Sprite, variant = 0, stock = 100) {
+  const id = key + variant + ':' + (stock === 0 ? 0 : stock < 64 ? 1 : 2)
+  let bitmap = spriteCache.get(id)
+  if (!bitmap) {
+    bitmap = document.createElement('canvas')
+    bitmap.width = 300
+    bitmap.height = 300
+    const b = bitmap.getContext('2d')!
+    b.scale(2.5, 2.5)
+    b.translate(60, 92)
+    sprite(b, key, variant, stock)
+    spriteCache.set(id, bitmap)
+  }
+  c.drawImage(bitmap, -60, -92, 120, 120)
+}
+
+function iso(cell: Cell, room: Room) {
+  return project(cell[0] - room.cx, cell[1] - room.cy)
+}
+function path(c: Ctx, xy: number[], steps: Cell[], r: Room, t: number, color: string) {
+  if (!steps.length) return
+  const pts = [xy, ...steps.map((p) => iso(p, r))]
+  const coords = pts.flat()
+  line(c, '#30585070', 6, ...coords)
+  c.save()
+  c.setLineDash([2, 10])
+  c.lineDashOffset = -t * 18
+  line(c, color, 4, ...coords)
+  c.restore()
+  const [x, y] = pts[pts.length - 1]
+  oval(c, color, x, y, 5, 3, '#31584185', 2)
+}
+function unitSprite(u: Unit, g: World): Sprite {
+  if (
+    u.kind === 'worker' &&
+    (u.material === 'wood' ||
+      u.status === 'fell' ||
+      u.cards[0] === 'logger' ||
+      g.library[u.cards[0] || '']?.rules.at(-1)?.do === 'fell')
+  )
+    return 'logger'
+  return u.kind
+}
+function badge(c: Ctx, x: number, y: number, text: string, color: string, bg: string) {
+  c.font = '900 16px Nunito, sans-serif'
+  const w = c.measureText(text).width + 15
+  box(c, bg, x - w / 2, y - 11, w, 22, 9, ink, 1.4)
+  c.fillStyle = color
+  c.textAlign = 'center'
+  c.fillText(text, x, y + 5.5)
+}
+
+export function Board(props: BoardProps) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const current = useRef(props)
+  current.current = props
+  useEffect(() => {
+    const canvas = ref.current!,
+      c = canvas.getContext('2d', { alpha: false })!
+    let w = 0,
+      h = 0,
+      dpr = 1,
+      dx = 0,
+      dy = 0,
+      hover: Point | undefined,
+      dirty = true
+    let stamp = '',
+      land: ReturnType<typeof makeLand> | undefined
+    let last: BoardProps | undefined, prev: World | undefined, from: World | undefined
+    let started = 0,
+      fxStart = 0,
+      raf = 0,
+      painted = -1
+    let hitList: { x: number; y: number; w: number; h: number; cell: Point }[] = []
+    let reset = -1
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect()
+      w = rect.width
+      h = rect.height
+      dpr = Math.min(2, window.devicePixelRatio || 1)
+      canvas.width = Math.round(w * dpr)
+      canvas.height = Math.round(h * dpr)
+      dirty = true
+    }
+    const observer = new ResizeObserver(resize)
+    observer.observe(canvas)
+    resize()
+    function camera() {
+      const { s, ox, oy } = framing(w, h, current.current.zoom)
+      return { s, x: ox + dx, y: oy + dy }
+    }
+    function cellAt(px: number, py: number) {
+      const { room, build, order } = current.current
+      const { s, x, y } = camera()
+      const u = (px - x) / s,
+        v = (py - y) / s
+      const a = Math.floor((u / W + v / H) / 2 + 0.5),
+        b = Math.floor((v / H - u / W) / 2 + 0.5)
+      if (!build && !order) {
+        // A tall building in front must not steal the occupied tile behind it.
+        const onGround = hitList.find((hit) => hit.cell.x === a + room.cx && hit.cell.y === b + room.cy)
+        if (onGround) return onGround.cell
+        for (let i = hitList.length - 1; i >= 0; i--) {
+          const b = hitList[i]
+          if (Math.abs(u - b.x) < b.w && v <= b.y + 5 && v > b.y - b.h) return b.cell
+        }
+      }
+      if (Math.abs(a) > 7 || Math.abs(b) > 7) return
+      return { x: a + room.cx, y: b + room.cy }
+    }
+    function render(now: number) {
+      raf = requestAnimationFrame(render)
+      const p = current.current
+      const { room, g, rules, selected, build, layer, order, reduce } = p
+      if (!w || !h || document.hidden) return
+      if (last === p && !dirty && (reduce ? now - painted < 500 : now - painted < 31)) return
+      if (last?.room.id !== room.id || reset !== p.reset) {
+        dx = dy = 0
+        reset = p.reset
+        hover = undefined
+      }
+      if (prev !== g) {
+        if (!prev || prev.tick !== g.tick) {
+          from = prev
+          started = now
+        }
+        prev = g
+        fxStart = now
+      }
+      last = p
+      dirty = false
+      painted = now
+      const { s, x: ox, y: oy } = camera()
+      const t = reduce ? 0 : now * 0.001
+      const elapsed = reduce ? 1 : Math.min(1, (now - started) / Math.min(390, 610 / p.speed))
+      const motion = elapsed * elapsed * (3 - 2 * elapsed)
+      const fx = (now - fxStart) / 740
+      const id = [
+        room.id,
+        room.core,
+        g.seed,
+        g.mode,
+        g.seen.length,
+        Math.round(s * dpr * 2),
+        p.reset,
+      ].join(':')
+      if (!land || id !== stamp) {
+        land = makeLand(g, room, s * dpr)
+        stamp = id
+      }
+      c.setTransform(dpr, 0, 0, dpr, 0, 0)
+      c.lineCap = c.lineJoin = 'round'
+      sky(c, w, h, t)
+      c.translate(ox, oy)
+      c.scale(s, s)
+      c.drawImage(land.cvs, -740, -410, land.cvs.width / land.ratio, land.cvs.height / land.ratio)
+      const seen = new Set(g.seen)
+      const tiles = new Map(g.tiles.map((t) => [keyOf(t), t]))
+      const all = Object.values(g.units)
+      const units = new Map(all.map((u) => [keyOf(u), u]))
+      const actor = selected && units.get(keyOf(selected))
+      const list = cells(room)
+      const visible = all.filter((u) => roomOf(u) === room.id)
+      const inReach = (a: Point, keys: 'sight' | 'range') =>
+        all.some((u) => u.side === 'me' && distance(a, u) <= (rules.plans[u.kind][keys] ?? -1))
+      const blockers = new Set([...units.keys(), ...tiles.keys()])
+      for (const cell of list) {
+        const { px, py } = cell
+        const key = keyOf(cell),
+          tile = tiles.get(key),
+          unit = units.get(key)
+        const active = hover && same(hover, cell),
+          picked = selected && same(selected, cell)
+        c.save()
+        c.translate(px, py)
+        if (tile?.kind === 'crystal') {
+          glow(c, '#ffdf476d', 0, -8, 40 + Math.sin(t * 2) * 3)
+        }
+        if (tile?.kind === 'water') {
+          const drift = Math.sin(t * 1.4 + cell.x + cell.y) * 7
+          line(c, '#fbffedcc', 1.7, drift - 7, 3, drift + 3, 3)
+        }
+        if (layer === 'defense' && inReach(cell, 'range'))
+          diamond(c, '#f398374d', 47, 23, 0, '#fff39c96')
+        if (layer === 'vision')
+          diamond(c, inReach(cell, 'sight') ? '#4ff6e34a' : '#103f516b', 47.6, 23.7)
+        if (
+          actor &&
+          actor.side === 'me' &&
+          !build &&
+          layer === 'nature' &&
+          distance(actor, cell) <= (rules.plans[actor.kind].range || 0)
+        )
+          diamond(c, '#fcad3252', 46, 23, 0, '#fff1ac9c')
+        if (!['nature', 'traffic', 'defense', 'vision'].includes(layer)) {
+          const match =
+            tile &&
+            ((tile.kind === 'tree' && layer === 'wood') ||
+              (tile.kind === 'crystal' && layer === 'credit'))
+          diamond(c, match || unit?.kind === 'core' ? '#ffe1716f' : '#15445258')
+        }
+        if (build) {
+          const error = placeError(g, build.kind, cell, blockers.has(key), seen.has(key))
+          if (!error) diamond(c, '#e1ffd934', 45, 22.5, 0, '#f2ffe98f', 1.9)
+          if (active)
+            diamond(c, error ? '#f864548c' : '#6afdbd94', 47, 23, 0, error ? '#ff6055' : '#fff', 4)
+        } else if (active || picked) {
+          diamond(
+            c,
+            picked ? '#fff7b06f' : order ? '#ffdb7070' : '#ffffef5b',
+            47,
+            23,
+            0,
+            picked ? '#fffbab' : '#fffef8',
+            3.5
+          )
+        }
+        if (unit) {
+          const old = from?.units[unit.id]
+          const [ax, ay] =
+            old && distance(old, unit) === 1 ? project(old.x - unit.x, old.y - unit.y) : [0, 0]
+          c.translate(ax * (1 - motion), ay * (1 - motion))
+          const size =
+            unit.kind === 'worker' || unit.kind === 'guard' || unit.kind === 'raider' ? 20 : 37
+          oval(c, '#274c443e', 2, 3, size * 1.2, size * 0.43)
+          oval(c, '#153c4452', 0, 1, size, size * 0.4)
+          if (unit.side === 'wild' || picked)
+            oval(
+              c,
+              '',
+              0,
+              0,
+              size + 6,
+              (size + 6) * 0.47,
+              unit.side === 'wild' ? '#ff5442' : '#fffde2',
+              3
+            )
+        }
+        c.restore()
+      }
+      if (layer !== 'defense' && layer !== 'vision')
+        for (const u of visible) {
+          if (u.path.length && u.side === 'me') {
+            const xy = project(u.x - room.cx, u.y - room.cy)
+            path(
+              c,
+              xy,
+              u.path.filter((a) => roomOf({ x: a[0], y: a[1] }) === room.id),
+              room,
+              t,
+              u.cargo ? '#ffe367' : '#fffbd6'
+            )
+          }
+        }
+      if (!room.core) {
+        const [x, y] = project(room.x - room.cx, room.y - room.cy)
+        c.save()
+        c.translate(x, y)
+        diamond(c, '#ffeb8166', 47, 23, 0, '#fff2cb', 3)
+        paint(c, 'site')
+        c.restore()
+      }
+      hitList = []
+      const labels: { x: number; y: number; u: Unit }[] = []
+      for (const cell of list) {
+        const k = keyOf(cell),
+          tile = tiles.get(k),
+          u = units.get(k)
+        if ((!tile || tile.kind === 'water') && !u) continue
+        let { px, py } = cell
+        c.save()
+        if (u) {
+          const old = from?.units[u.id]
+          if (old && distance(old, u) === 1) {
+            const [x, y] = project(old.x - u.x, old.y - u.y)
+            px += x * (1 - motion)
+            py += y * (1 - motion)
+          }
+          c.translate(px, py)
+          const mobile = u.kind === 'worker' || u.kind === 'guard' || u.kind === 'raider'
+          if (mobile) c.translate(0, Math.sin(t * 3 + Number(u.id)) * 1.6 - 2)
+          if (u.kind === 'beacon') glow(c, '#36ffcbab', 0, -67, 80)
+          paint(c, unitSprite(u, g))
+          if (u.kind === 'forge' && u.cool)
+            for (let i = 0; i < 3; i++) {
+              const f = (t * 0.6 + i / 3) % 1
+              c.globalAlpha = (1 - f) * 0.64
+              oval(c, '#ffffdf', 9 + f * 12, -64 - f * 32, 3 + f * 7)
+            }
+          if (u.cargo) {
+            c.save()
+            c.scale(0.61, 0.61)
+            c.translate(-20, -58)
+            paint(c, u.material as Sprite)
+            c.restore()
+          }
+          if (u.kind === 'core') glint(c, 20, -75, 0.53 + Math.sin(t * 2) * 0.24)
+          labels.push({ x: px, y: py, u })
+          hitList.push({
+            x: px,
+            y: py,
+            w: mobile ? 19 : 26,
+            h: mobile ? 34 : u.kind === 'wall' ? 30 : 50,
+            cell,
+          })
+        } else if (tile) {
+          c.translate(px, py)
+          const blocked = visible.some(
+            (v) =>
+              v.x + v.y < cell.x + cell.y &&
+              Math.abs(v.x - v.y - (cell.x - cell.y)) <= 0.5 &&
+              distance(v, cell) <= 2
+          )
+          if (blocked && tile.kind === 'tree') c.globalAlpha = 0.46
+          paint(c, tile.kind, Math.floor(noise(cell.x, cell.y) * 12), tile.stock)
+          if (tile.kind === 'crystal' && tile.stock > 0) {
+            const v = (t * 0.53 + noise(cell.y, cell.x)) % 1
+            glint(c, 16 * Math.sin(cell.y * 53 + cell.x), -35 - v * 32, Math.sin(v * Math.PI) * 1.02)
+          }
+          if (
+            (tile.kind === 'crystal' && layer === 'credit') ||
+            (tile.kind === 'tree' && layer === 'wood')
+          )
+            badge(c, 0, -39, tile.stock < 0 ? '?' : String(tile.stock), '#fff', ink)
+        }
+        c.restore()
+      }
+      if (hover && build) {
+        const [x, y] = project(hover.x - room.cx, hover.y - room.cy)
+        c.save()
+        c.translate(x, y)
+        c.globalAlpha = 0.74
+        paint(c, build.card === 'logger' ? 'logger' : build.kind)
+        c.restore()
+      }
+      for (const { x, y, u } of labels) {
+        const hp = rules.plans[u.kind].hp
+        const height = {
+          worker: 46,
+          guard: 46,
+          wall: 43,
+          core: 73,
+          raider: 50,
+          beacon: 91,
+          forge: 63,
+          tower: 73,
+        }[u.kind]
+        if (u.side === 'wild' || u.hp < hp || (selected && same(selected, u))) {
+          const py = y - height
+          box(c, ink, x - 22, py, 44, 7, 4)
+          box(c, u.side === 'wild' ? '#ff7861' : '#77f4ae', x - 20, py + 1.5, (40 * u.hp) / hp, 4, 3)
+          if (u.side === 'wild') badge(c, x, py - 15, '!', '#fff', '#c94837')
+        }
+        if (u.kind === 'core' && !['nature', 'traffic', 'vision', 'defense'].includes(layer)) {
+          const qty =
+            layer === 'credit'
+              ? room.credit
+              : layer === 'wood'
+                ? room.wood
+                : layer === 'alloy'
+                  ? room.alloy
+                  : room.custom[layer.slice(7)] || 0
+          badge(c, x, y - 69, String(qty), '#fff', ink)
+        }
+        if (layer === 'traffic' && u.side === 'me' && (u.kind === 'worker' || u.kind === 'guard'))
+          badge(c, x, y - 52, String(u.fuel), '#fff3ae', ink)
+      }
+      if (fx < 1 && !reduce)
+        for (const e of g.effects) {
+          if (roomOf({ x: e.p[0], y: e.p[1] }) !== room.id) continue
+          const [x, y] = iso(e.p, room)
+          c.save()
+          c.globalAlpha = Math.min(1, (1 - fx) * 2)
+          if (e.to && fx < 0.57) {
+            const [a, b] = iso(e.to, room),
+              col = e.type === 'hit' ? '#ff6f49' : e.type === 'harvest' ? '#ffe968' : '#78faff'
+            line(c, col, 5, x, y - 25, a, b - 12)
+            line(c, '#fffdea', 1.6, x, y - 25, a, b - 12)
+            glint(c, a, b - 10, 1.8, col)
+          }
+          if (
+            e.type === 'credit' ||
+            e.type === 'wood' ||
+            e.type === 'alloy' ||
+            e.type === 'chips' ||
+            e.type === 'mend'
+          )
+            badge(c, x, y - 60 - fx * 42, '+' + e.n, e.type === 'credit' ? '#ffdb61' : '#a1f9d7', ink)
+          if (e.type === 'build' || e.type === 'break' || e.type === 'spawn')
+            for (let i = 0; i < 12; i++) {
+              const d = fx * 55 + 15
+              glint(
+                c,
+                x + Math.cos(i * 7) * d,
+                y + Math.sin(i * 7) * d * 0.5 - 35 * fx,
+                0.84,
+                e.type === 'spawn' ? '#ff7859' : '#ffffd4'
+              )
+            }
+          c.restore()
+        }
+    }
+    raf = requestAnimationFrame(render)
+    const points = new Map<number, Cell>()
+    let anchor: Cell = [0, 0],
+      moved = false
+    function down(e: PointerEvent) {
+      if (e.button === 2) return
+      canvas.setPointerCapture(e.pointerId)
+      points.set(e.pointerId, [e.clientX, e.clientY])
+      moved = points.size > 1
+      anchor = [e.clientX, e.clientY]
+    }
+    function over(e: PointerEvent) {
+      dirty = true
+      if (points.has(e.pointerId)) {
+        const old = points.get(e.pointerId)!
+        if (points.size > 1) {
+          const pair = [...points.entries()].find(([id]) => id !== e.pointerId)![1]
+          const ratio =
+            Math.hypot(e.clientX - pair[0], e.clientY - pair[1]) /
+            Math.max(1, Math.hypot(old[0] - pair[0], old[1] - pair[1]))
+          current.current.onZoom(current.current.zoom * ratio)
+          moved = true
+        } else if (moved || Math.hypot(e.clientX - anchor[0], e.clientY - anchor[1]) > 5) {
+          moved = true
+          const s = camera().s
+          dx = Math.max(-710 * s, Math.min(710 * s, dx + e.clientX - old[0]))
+          dy = Math.max(-370 * s, Math.min(370 * s, dy + e.clientY - old[1]))
+        }
+        points.set(e.pointerId, [e.clientX, e.clientY])
+      }
+      const next = cellAt(e.offsetX, e.offsetY)
+      if (hover !== next && (!hover || !next || !same(hover, next))) {
+        hover = next
+        current.current.onHover(next)
+      }
+      canvas.style.cursor = points.size && moved ? 'grabbing' : next ? 'pointer' : 'grab'
+    }
+    function up(e: PointerEvent) {
+      if (!points.delete(e.pointerId)) return
+      if (!moved && e.type === 'pointerup') {
+        const cell = cellAt(e.offsetX, e.offsetY)
+        if (cell) current.current.onCell({ x: cell.x, y: cell.y })
+        else current.current.onCancel()
+      }
+    }
+    function wheel(e: WheelEvent) {
+      e.preventDefault()
+      current.current.onZoom(current.current.zoom * Math.exp(-e.deltaY * 0.0015))
+    }
+    function leave() {
+      hover = undefined
+      current.current.onHover()
+      dirty = true
+    }
+    canvas.addEventListener('pointerdown', down)
+    canvas.addEventListener('pointermove', over)
+    canvas.addEventListener('pointerup', up)
+    canvas.addEventListener('pointercancel', up)
+    canvas.addEventListener('pointerleave', leave)
+    canvas.addEventListener('wheel', wheel, { passive: false })
+    return () => {
+      cancelAnimationFrame(raf)
+      observer.disconnect()
+      canvas.removeEventListener('pointerdown', down)
+      canvas.removeEventListener('pointermove', over)
+      canvas.removeEventListener('pointerup', up)
+      canvas.removeEventListener('pointercancel', up)
+      canvas.removeEventListener('pointerleave', leave)
+      canvas.removeEventListener('wheel', wheel)
+    }
+  }, [])
+  return (
+    <canvas
+      ref={ref}
+      className="board"
+      aria-label={props.label}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        props.onCancel()
+      }}
+    />
+  )
+}

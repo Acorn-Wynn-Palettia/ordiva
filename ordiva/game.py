@@ -482,21 +482,25 @@ class Game:
         amount = WOOD if op == "fell" else MINE
         name = "wood" if op == "fell" else "credit"
         check(room[name] < (CAPACITY if name == "credit" else STOCK_LIMIT), "full")
-        nodes = [
-            p
-            for p, t in self.tiles.items()
-            if t["kind"] == kind
-            and t["stock"] >= amount
-            and (
-                p == target
-                if target is not None
-                else dist(p, pos(u)) <= BLUEPRINTS["worker"]["sight"] and room_id(*p) == room["id"]
-            )
-        ]
+        # Remember a visible destination while walking around a blind corner.
+        # Do not query the stock of an out-of-sight source to redirect the trip.
+        previous = tuple(u["gather"]) if u.get("gather") else None
+        nodes = []
+        for p, tile in self.tiles.items():
+            if tile["kind"] != kind:
+                continue
+            in_sight = dist(p, pos(u)) <= BLUEPRINTS["worker"]["sight"]
+            if target is not None:
+                if p != target:
+                    continue
+            elif room_id(*p) != room["id"] or (p != previous and not in_sight):
+                continue
+            if not in_sight or tile["stock"] >= amount:
+                nodes.append(p)
         best = None
         # Include collection, the route to a free unloading cell, and the
         # hand-off. Re-evaluate after every step, since traffic can change.
-        for p in sorted(nodes, key=lambda cell: dist(pos(u), cell)):
+        for p in sorted(nodes, key=lambda cell: (cell != previous, dist(pos(u), cell))):
             path = self.path(u, set(neighbors(p)), limit=u["fuel"])
             if path is None:
                 continue
@@ -506,18 +510,24 @@ class Game:
             cost = len(path) + 2 + len(back) + 1
             if cost <= u["fuel"] and (best is None or cost < best[0]):
                 best = cost, p, path
+                if p == previous:
+                    break
         if best is None:
-            if u["fuel"] < FULL and dist(pos(u), pos(room)) > 1:
+            if u["fuel"] < FULL and (dist(pos(u), pos(room)) > 1 or room["credit"]):
                 self.home(u, room)
+                u["gather"] = None
                 return
             raise Invalid("noNode" if not nodes else "reserve")
         _, p, path = best
         if path:
             self.move(u, path, op)
+            u["gather"] = p
         else:
             tile = self.tiles[p]
             check(dist(pos(u), p) == 1 and tile["stock"] >= amount, "noNode")
-            u.update(cargo=amount, material=name, fuel=u["fuel"] - 2, status=op, path=[])
+            u.update(
+                cargo=amount, material=name, fuel=u["fuel"] - 2, status=op, path=[], gather=None
+            )
             tile["stock"] -= amount
             self.g["stats"]["spent"] += 2
             self.fx("harvest", tile, amount, u)
