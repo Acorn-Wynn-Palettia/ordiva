@@ -1,0 +1,752 @@
+"""One authoritative world. Commands are validated before their effects commit."""
+
+from .cards import (
+    COMMON,
+    DEFAULT_CARD,
+    FEE,
+    OPS,
+    PRESETS,
+    QUERIES,
+    Invalid,
+    check,
+    decide,
+    integer,
+    label,
+    parse,
+    validate,
+)
+from .world import (
+    BLUEPRINTS,
+    CAPACITY,
+    FULL,
+    HALF,
+    LAYERS,
+    LESSONS,
+    MINE,
+    MOBILE,
+    NODE_MAX,
+    PRICES,
+    SIZE,
+    STOCK_LIMIT,
+    WOOD,
+    add_unit,
+    dist,
+    inside,
+    neighbors,
+    pos,
+    room_id,
+    route,
+)
+
+RULES = {
+    "plans": BLUEPRINTS,
+    "prices": PRICES,
+    "defaults": DEFAULT_CARD,
+    "queries": QUERIES,
+    "operations": OPS,
+    "common": COMMON,
+    "chipFee": FEE,
+    "lessons": LESSONS,
+    "fuel": FULL,
+    "presets": list(PRESETS),
+    "size": SIZE,
+}
+
+
+def can_pay(room, price):
+    for k in LAYERS:
+        if room[k] < price.get(k, 0):
+            raise Invalid("need" + k.title())
+
+
+def pay(g, room, price):
+    can_pay(room, price)
+    for k in LAYERS:
+        room[k] -= price.get(k, 0)
+    g["stats"]["spent"] += price.get("credit", 0)
+
+
+def max_hp(unit):
+    return BLUEPRINTS[unit["kind"]]["hp"]
+
+
+class Game:
+    """Indexes exist only while handling a command. Only g needs persistence."""
+
+    def __init__(self, g):
+        self.g = g
+        self.units = g["units"]
+        self.tiles = {pos(t): t for t in g["tiles"]}
+        self.at = {pos(u): u for u in self.units.values()}
+        self.radius = g["radius"]
+        self.blocks = set(self.at) | set(self.tiles)
+        self.seen = set(g["seen"])
+
+    def event(self, code, n=0, origin=None):
+        self.g["log"].insert(
+            0,
+            {"code": code, "n": n, "tick": self.g["tick"], "pos": pos(origin) if origin else None},
+        )
+        del self.g["log"][48:]
+
+    def fx(self, name, origin, amount=0, target=None):
+        self.g["effects"].append(
+            {"type": name, "p": pos(origin), "n": amount, "to": pos(target) if target else None}
+        )
+
+    def observe(self):
+        if self.radius == HALF:
+            return
+        for u in self.units.values():
+            if u["side"] != "me":
+                continue
+            x, y = pos(u)
+            r = BLUEPRINTS[u["kind"]]["sight"]
+            for i in range(max(-self.radius, x - r), min(self.radius, x + r) + 1):
+                dy = r - abs(i - x)
+                for j in range(max(-self.radius, y - dy), min(self.radius, y + dy) + 1):
+                    self.seen.add(f"{i},{j}")
+        self.g["seen"] = sorted(self.seen)
+
+    def own(self, key):
+        check(isinstance(key, str) and key in self.units, "missing")
+        u = self.units[key]
+        check(u["side"] == "me", "denied")
+        return u
+
+    def room(self, rid):
+        check(type(rid) is str and rid in self.g["rooms"], "noBase")
+        room = self.g["rooms"][rid]
+        check(room["core"] in self.units, "noBase")
+        return room
+
+    def coords(self, cmd):
+        p = pos(cmd) if "x" in cmd and "y" in cmd else (None, None)
+        check(all(integer(n, -self.radius, self.radius) for n in p), "outside")
+        return p
+
+    def add(self, kind, p, home, key=None, side="me"):
+        check(inside(p, self.radius) and p not in self.blocks, "occupied")
+        u = add_unit(self.g, kind, *p, home, key, side)
+        self.at[p] = u
+        self.blocks.add(p)
+        return u
+
+    def remove(self, u):
+        del self.units[u["id"]]
+        del self.at[pos(u)]
+        self.blocks.remove(pos(u))
+        if u["kind"] == "core":
+            room = self.g["rooms"][u["home"]]
+            room.update(core=None, credit=0, wood=0, alloy=0, custom={})
+            if u["home"] == "0,0":
+                self.g["state"] = "lost"
+        self.fx("break", u)
+
+    def card(self, key, kind):
+        check(type(key) is str and key in self.g["library"], "badCard")
+        check(self.g["library"][key]["target"] == kind, "wrongKind")
+        check(self.g["chips"] >= FEE, "needChip")
+
+    def build(self, cmd):
+        p = self.coords(cmd)
+        rid = room_id(*p)
+        room = self.room(rid)
+        kind = cmd.get("kind")
+        check(type(kind) is str and kind in BLUEPRINTS and kind not in ("core", "raider"))
+        check(p not in self.blocks, "occupied")
+        check(self.radius == HALF or f"{p[0]},{p[1]}" in self.seen, "fog")
+        check(len(self.units) < 130, "limit")
+        if kind in MOBILE:
+            check(dist(pos(room), p) <= 3, "nearBase")
+        else:
+            # Leave a path out of the dock for loaded workers.
+            free = [
+                n
+                for n in neighbors(pos(room))
+                if n != p
+                and n not in self.tiles
+                and (n not in self.at or self.at[n]["kind"] in MOBILE)
+            ]
+            check(free, "lastDock")
+        if kind == "beacon":
+            check(
+                not any(u["kind"] == kind and u["home"] == rid for u in self.units.values()),
+                "oneBeacon",
+            )
+        key = cmd.get("card")
+        if key is not None:
+            self.card(key, kind)
+        pay(self.g, room, BLUEPRINTS[kind])
+        if kind in MOBILE:
+            self.g["stats"]["spent"] -= FULL
+        if key:
+            self.g["chips"] -= FEE
+        u = self.add(kind, p, rid, key)
+        self.fx("build", u)
+        self.event("built", kind, u)
+        if kind == "beacon" and self.g["mode"] == "tutorial" and not self.g["wave"]:
+            self.g["nextWave"] = self.g["tick"] + 28
+        return u["id"]
+
+    def load_card(self, cmd, u):
+        slot = cmd.get("port")
+        key = cmd.get("card")
+        check(integer(slot, 0, 2) and u["kind"] in OPS, "wrongKind")
+        check(u["cards"][slot] != key, "unchanged")
+        if key is not None:
+            if u["kind"] == "core" and slot > 0:
+                check(type(key) is str and key in self.g["library"], "badCard")
+                target = self.g["library"][key]["target"]
+            else:
+                target = u["kind"]
+            self.card(key, target)
+            self.g["chips"] -= FEE
+        u["cards"][slot] = key
+        if slot == 0:
+            u.update(mode="main" if key else "static", order=None, path=[], status="ready")
+        self.event("loaded" if key else "unloaded", slot, u)
+
+    def register(self, cmd):
+        card = parse(cmd["text"]) if "text" in cmd else validate(cmd.get("card"))
+        for key, current in self.g["library"].items():
+            if card == current:
+                return key
+        check(len(self.g["library"]) < len(PRESETS) + 80, "limit")
+        key = f"user{len(self.g['library'])}"
+        self.g["library"][key] = card
+        return key
+
+    def recipe(self, cmd, room):
+        name = label(cmd.get("name"), 16)
+        value, timber, price = cmd.get("value"), cmd.get("wood"), cmd.get("credit")
+        check(len(self.g["blueprints"]) < 12, "limit")
+        check(
+            name.casefold()
+            not in [
+                s.casefold()
+                for s in [
+                    *self.g["blueprints"],
+                    *LAYERS,
+                    "chip",
+                    "token",
+                    "木材",
+                    "晶币",
+                    "合金",
+                    "芯片",
+                    "额度",
+                    "__proto__",
+                    "constructor",
+                    "prototype",
+                ]
+            ],
+            "duplicate",
+        )
+        check(
+            integer(value, 2, 200)
+            and integer(price, 1, 200)
+            and integer(timber, 0, 12)
+            and value < price + 8 * timber,
+            "loss",
+        )
+        self.g["blueprints"][name] = {
+            "value": value,
+            "wood": timber,
+            "credit": price,
+            "owner": room["id"],
+        }
+        self.event("defined")
+
+    def craft(self, op, room, name=None):
+        if op == "smelt":
+            check(room["alloy"] < STOCK_LIMIT, "limit")
+            pay(self.g, room, PRICES[op])
+            room["alloy"] += 1
+            self.g["stats"]["forged"] += 1
+            self.fx("alloy", room, 1)
+        elif op == "chips":
+            check(self.g["chips"] <= STOCK_LIMIT - 4, "limit")
+            pay(self.g, room, PRICES[op])
+            self.g["chips"] += 4
+            self.fx("chips", room, 4)
+        else:
+            check(type(name) is str and name in self.g["blueprints"], "invalid")
+            spec = self.g["blueprints"][name]
+            current = room["custom"].get(name, 0)
+            if op == "make":
+                check(current < STOCK_LIMIT, "limit")
+                pay(self.g, room, spec)
+                room["custom"][name] = current + 1
+            else:
+                # Scrapping recovers half the nominal value, less one handling fee.
+                recovery = spec["value"] // 2
+                check(current > 0 and room["credit"] + recovery - 1 <= CAPACITY, "limit")
+                room["credit"] += recovery - 1
+                self.g["stats"]["spent"] += 1
+                room["custom"][name] = current - 1
+
+    def repair(self, u, room):
+        check(u["home"] == room["id"] and room_id(*pos(u)) == room["id"], "noBase")
+        check(u["hp"] < max_hp(u), "full")
+        pay(self.g, room, PRICES["repair"])
+        n = min(40, max_hp(u) - u["hp"])
+        u["hp"] += n
+        self.fx("mend", u, n)
+
+    def command(self, cmd):
+        check(type(cmd) is dict)
+        op = cmd.get("op")
+        if op == "register":
+            return self.register(cmd)
+        if op == "resume":
+            check(self.g["state"] == "won")
+            self.g.update(state="endless", nextWave=None)
+            return
+        check(self.g["state"] in ("playing", "endless"), "finished")
+        if op == "tick":
+            count = cmd.get("count", 1)
+            check(integer(count, 1, 48))
+            for _ in range(count):
+                self.step()
+                if self.g["state"] in ("won", "lost"):
+                    break
+        elif op == "build":
+            return self.build(cmd)
+        elif op == "lesson":
+            check(self.g["mode"] == "tutorial" and self.g["lesson"] < len(LESSONS))
+            self.g["lesson"] += 1
+        elif op == "wave":
+            check(self.g["mode"] == "peaceful" or self.g["state"] == "endless")
+            check(not any(u["side"] != "me" for u in self.units.values()), "busy")
+            self.raiders()
+        elif op in ("recipe", "make", "recycle", "chips"):
+            room = self.room(cmd.get("room"))
+            if op == "recipe":
+                self.recipe(cmd, room)
+            else:
+                self.craft(op, room, cmd.get("name"))
+        elif op == "expand":
+            return self.expand(cmd)
+        else:
+            u = self.own(cmd.get("id"))
+            room = self.room(u["home"])
+            if op == "load":
+                self.load_card(cmd, u)
+            elif op == "mode":
+                check(cmd.get("mode") in ("static", "main") and u["cards"][0], "emptyPort")
+                u.update(mode=cmd["mode"], order=None, path=[], status="ready")
+            elif op == "repair":
+                self.repair(u, room)
+            elif op == "scrap":
+                check(u["kind"] != "core", "denied")
+                # Dismantling never mints credit, even on a mobile with cargo.
+                refund = (
+                    BLUEPRINTS[u["kind"]]["credit"] - (FULL if u["kind"] in MOBILE else 0)
+                ) // 3
+                room["credit"] = min(CAPACITY, room["credit"] + refund - 1)
+                self.g["stats"]["spent"] += 1
+                self.remove(u)
+            elif op == "smelt":
+                check(u["kind"] == "forge", "wrongKind")
+                check(not u["cool"], "busy")
+                self.craft(op, room)
+                u["cool"] = 6
+            elif op == "attack":
+                key = cmd.get("target")
+                check(type(key) is str and key in self.units, "missing")
+                self.attack(u, self.units[key])
+            elif op == "order":
+                self.order(cmd, u, room)
+            else:
+                raise Invalid("invalid")
+
+    def order(self, cmd, u, room):
+        check(u["kind"] in ("worker", "guard"), "wrongKind")
+        action = cmd.get("action")
+        if action == "cancel":
+            u.update(order=None, path=[], status="ready")
+            return
+        if action == "home":
+            u.update(order={"action": "home"}, path=[], status="home")
+            return
+        p = self.coords(cmd)
+        if action == "move":
+            check(p not in self.blocks, "occupied")
+            path = self.path(u, {p})
+        else:
+            check(u["kind"] == "worker" and action in ("mine", "fell"), "capability")
+            check(
+                p in self.tiles
+                and self.tiles[p]["kind"] == ("tree" if action == "fell" else "crystal"),
+                "badTarget",
+            )
+            check(self.radius == HALF or f"{p[0]},{p[1]}" in self.seen, "fog")
+            path = self.path(u, set(neighbors(p)))
+        check(path is not None, "noPath")
+        back = self.return_path(u, path[-1] if path else pos(u), room)
+        check(
+            back is not None
+            and len(path) + len(back) + (3 if action != "move" else 1) <= u["fuel"],
+            "reserve",
+        )
+        u.update(order={"action": action, "x": p[0], "y": p[1]}, path=path, status=action)
+
+    def expand(self, cmd):
+        # A surveyor must first cross the border and reach the T3 site.
+        room = self.g["rooms"].get(cmd.get("room")) if type(cmd.get("room")) is str else None
+        check(room and room["core"] is None and pos(room) not in self.blocks, "occupied")
+        surveyor = next(
+            (
+                u
+                for u in self.units.values()
+                if u["kind"] == "guard" and u["side"] == "me" and dist(pos(u), pos(room)) <= 2
+            ),
+            None,
+        )
+        check(surveyor is not None, "survey")
+        source = self.room(surveyor["home"])
+        pay(self.g, source, PRICES["expand"])
+        # Founder becomes the local guard. The charter transfers its seed
+        # capital once (125 -> 80) and only after the survey succeeds.
+        u = self.add("core", pos(room), room["id"])
+        room.update(core=u["id"], credit=80)
+        self.g["stats"]["spent"] -= 80
+        surveyor.update(home=room["id"], order=None, path=[], mode="static", status="ready")
+        self.event("settled", 0, u)
+        return u["id"]
+
+    def path(self, u, targets, limit=None):
+        return route(pos(u), targets, self.blocks, self.radius, limit=limit)
+
+    def return_path(self, u, start, room):
+        return route(start, set(neighbors(pos(room))), self.blocks - {pos(u)}, self.radius)
+
+    def move(self, u, path, status):
+        check(path, "noPath")
+        dest = path[0]
+        check(
+            inside(dest, self.radius) and dist(pos(u), dest) == 1 and dest not in self.blocks,
+            "occupied",
+        )
+        if u["side"] == "me":
+            check(u["fuel"] > 0, "reserve")
+            u["fuel"] -= 1
+            self.g["stats"]["spent"] += 1
+        old = pos(u)
+        self.blocks.remove(old)
+        del self.at[old]
+        self.at[dest] = u
+        self.blocks.add(dest)
+        u.update(x=dest[0], y=dest[1], path=path[1:], status=status)
+
+    def dock(self, u, room):
+        check(dist(pos(u), pos(room)) == 1, "nearBase")
+        name, amount = u["material"], u["cargo"]
+        if amount:
+            check(u["fuel"] >= 1, "reserve")
+            accepted = min(amount, (CAPACITY if name == "credit" else STOCK_LIMIT) - room[name])
+            check(accepted > 0, "full")
+            room[name] += accepted
+            u["cargo"] -= accepted
+            u["fuel"] -= 1
+            self.g["stats"]["spent"] += 1
+            self.g["stats"]["income" if name == "credit" else "timber"] += accepted
+            self.fx(name, room, accepted)
+            if not u["cargo"]:
+                u["material"] = ""
+        self.refuel(u, room)
+        u.update(path=[], status="delivered" if amount else "docked")
+        if u["order"] and u["order"]["action"] == "home":
+            u["order"] = None
+
+    def refuel(self, u, room):
+        if dist(pos(u), pos(room)) == 1:
+            n = min(FULL - u["fuel"], room["credit"])
+            room["credit"] -= n
+            u["fuel"] += n
+
+    def home(self, u, room):
+        path = self.return_path(u, pos(u), room)
+        check(path is not None, "noPath")
+        if path:
+            check(len(path) + int(bool(u["cargo"])) <= u["fuel"], "reserve")
+            self.move(u, path, "home")
+        else:
+            self.dock(u, room)
+
+    def harvest(self, u, room, op, target=None):
+        if u["cargo"]:
+            self.home(u, room)
+            return
+        kind = "tree" if op == "fell" else "crystal"
+        amount = WOOD if op == "fell" else MINE
+        name = "wood" if op == "fell" else "credit"
+        check(room[name] < (CAPACITY if name == "credit" else STOCK_LIMIT), "full")
+        nodes = [
+            p
+            for p, t in self.tiles.items()
+            if t["kind"] == kind
+            and t["stock"] >= amount
+            and (
+                p == target
+                if target is not None
+                else dist(p, pos(u)) <= BLUEPRINTS["worker"]["sight"] and room_id(*p) == room["id"]
+            )
+        ]
+        best = None
+        # Include collection, the route to a free unloading cell, and the
+        # hand-off. Re-evaluate after every step, since traffic can change.
+        for p in sorted(nodes, key=lambda cell: dist(pos(u), cell)):
+            path = self.path(u, set(neighbors(p)), limit=u["fuel"])
+            if path is None:
+                continue
+            back = self.return_path(u, path[-1] if path else pos(u), room)
+            if back is None:
+                continue
+            cost = len(path) + 2 + len(back) + 1
+            if cost <= u["fuel"] and (best is None or cost < best[0]):
+                best = cost, p, path
+        if best is None:
+            if u["fuel"] < FULL and dist(pos(u), pos(room)) > 1:
+                self.home(u, room)
+                return
+            raise Invalid("noNode" if not nodes else "reserve")
+        _, p, path = best
+        if path:
+            self.move(u, path, op)
+        else:
+            tile = self.tiles[p]
+            check(dist(pos(u), p) == 1 and tile["stock"] >= amount, "noNode")
+            u.update(cargo=amount, material=name, fuel=u["fuel"] - 2, status=op, path=[])
+            tile["stock"] -= amount
+            self.g["stats"]["spent"] += 2
+            self.fx("harvest", tile, amount, u)
+
+    def attack(self, u, target):
+        # This boundary is shared by player orders, cards and raiders. A wall
+        # has exactly the same allegiance and death rules as a mobile unit.
+        check(u["side"] != target["side"], "friendly")
+        kind = u["kind"]
+        check(kind in ("tower", "guard", "raider"), "capability")
+        check(u["id"] in self.units and target["id"] in self.units, "missing")
+        check(dist(pos(u), pos(target)) <= BLUEPRINTS[kind]["range"], "tooFar")
+        check(not u["cool"], "busy")
+        if kind == "tower":
+            pay(self.g, self.room(u["home"]), {"credit": 2})
+        elif kind == "guard":
+            check(u["fuel"] >= 2, "reserve")
+            u["fuel"] -= 2
+            self.g["stats"]["spent"] += 2
+        damage = {"tower": 16, "raider": 8, "guard": 12}[kind]
+        u.update(cool=2, status="fire", path=[])
+        target["hp"] -= damage
+        self.fx("shot" if u["side"] == "me" else "hit", u, damage, target)
+        if target["hp"] <= 0:
+            if target["side"] != "me":
+                self.g["stats"]["kills"] += 1
+            self.event("fallen", target["kind"], target)
+            self.remove(target)
+
+    def raiders(self):
+        self.g["wave"] += 1
+        wave = self.g["wave"]
+        n = min(7, wave + (1 if self.g["mode"] == "frontier" else 0))
+        edges = [(7, 0), (0, -7), (-7, 0), (0, 7)]
+        for i in range(n):
+            x, y = edges[(wave - 1 + i) % 4]
+            candidates = sorted(
+                (
+                    (ax, ay)
+                    for ax in range(-7, 8)
+                    for ay in range(-7, 8)
+                    if max(abs(ax), abs(ay)) == 7 and (ax, ay) not in self.blocks
+                ),
+                key=lambda p: dist(p, (x, y)),
+            )
+            if not candidates:
+                break
+            raider = self.add("raider", candidates[0], "0,0", side="wild")
+            self.fx("spawn", raider)
+        self.event("invasion", wave)
+        self.g["nextWave"] = (
+            self.g["tick"] + (55 if self.g["mode"] == "tutorial" else 135)
+            if wave < self.g["target"]
+            and self.g["mode"] != "peaceful"
+            and self.g["state"] == "playing"
+            else None
+        )
+
+    def raid(self, u):
+        if u["cool"]:
+            return
+        adjacent = [
+            self.at[n] for n in neighbors(pos(u)) if n in self.at and self.at[n]["side"] == "me"
+        ]
+        if adjacent:
+            self.attack(
+                u, min(adjacent, key=lambda v: (v["kind"] not in ("core", "beacon"), v["hp"]))
+            )
+            return
+        if self.g["tick"] % 2:
+            return
+        targets = [
+            v for v in self.units.values() if v["kind"] in ("beacon", "core") and v["home"] == "0,0"
+        ]
+        for v in sorted(targets, key=lambda t: t["kind"] != "beacon"):
+            path = self.path(u, set(neighbors(pos(v))))
+            if path:
+                self.move(u, path, "hunt")
+                return
+        # If walled in, move towards the closest destructible obstruction.
+        goals = {n for v in self.units.values() if v["side"] == "me" for n in neighbors(pos(v))}
+        path = self.path(u, goals)
+        if path:
+            self.move(u, path, "hunt")
+
+    def defend(self, u, room, enemies, hunt):
+        if u["cool"]:
+            return
+        reach = BLUEPRINTS[u["kind"]]["range"]
+        enemy = min(enemies, key=lambda e: dist(pos(u), pos(e)), default=None)
+        if u["kind"] == "guard":
+            back = self.return_path(u, pos(u), room)
+            if back is not None and u["fuel"] <= len(back) + 4:
+                self.home(u, room)
+                return
+        if enemy and dist(pos(u), pos(enemy)) <= reach:
+            self.attack(u, enemy)
+        elif enemy and hunt:
+            path = self.path(u, set(neighbors(pos(enemy))))
+            if path:
+                self.move(u, path, "hunt")
+        elif u["kind"] == "guard" and not enemy and dist(pos(u), pos(room)) > 3:
+            self.home(u, room)
+        else:
+            u.update(status="watching", path=[])
+
+    def act(self, u):
+        room = self.room(u["home"])
+        owner = self.units[room["core"]]
+        if u["order"]:
+            order = u["order"]
+            op = order["action"]
+            if op == "home":
+                return self.home(u, room)
+            if op == "move":
+                path = self.path(u, {pos(order)})
+                check(path, "noPath")
+                cost = self.return_path(u, path[-1], room)
+                check(cost is not None and len(path) + len(cost) + 1 <= u["fuel"], "reserve")
+                self.move(u, path, "move")
+                if len(path) == 1:
+                    u.update(order=None, mode="static", status="ready")
+                return
+            return self.harvest(u, room, op, pos(order))
+        if u["mode"] == "static":
+            u["status"] = "ready"
+            return
+        sight = BLUEPRINTS[u["kind"]]["sight"]
+        enemies = [
+            v
+            for v in self.units.values()
+            if v["side"] != u["side"] and dist(pos(v), pos(u)) <= sight
+        ]
+        damaged = [
+            v
+            for v in self.units.values()
+            if v["side"] == u["side"]
+            and v["home"] == u["home"]
+            and room_id(*pos(v)) == u["home"]
+            and v["hp"] < max_hp(v)
+        ]
+
+        def query(name, n):
+            return {
+                "always": True,
+                "cargo": u["cargo"] > 0,
+                "danger": bool(enemies),
+                "lowHP": u["hp"] * 100 < n * max_hp(u),
+                "damaged": bool(damaged),
+                "lowFunds": room["credit"] < n,
+                "surplus": room["credit"] >= n,
+                "lowTimber": room["wood"] < n,
+                "lowAlloy": room["alloy"] < n,
+            }[name]
+
+        op, trace = decide(u, owner, self.g["library"], query)
+        u["trace"] = trace
+        if op == "home":
+            self.home(u, room)
+        elif op in ("mine", "fell"):
+            self.harvest(u, room, op)
+        elif op in ("fire", "hunt", "defend"):
+            self.defend(u, room, enemies, op == "hunt")
+        elif op == "mend" and damaged and not u["cool"]:
+            self.repair(min(damaged, key=lambda v: v["hp"] / max_hp(v)), room)
+            u.update(cool=5, status="mend")
+        elif op == "smelt" and not u["cool"]:
+            self.craft(op, room)
+            u.update(cool=6, status="smelt")
+        elif not u["cool"]:
+            u.update(status="wait", path=[])
+
+    def achievements(self):
+        g = self.g
+        base = g["rooms"]["0,0"]
+        kinds = {u["kind"] for u in self.units.values() if u["home"] == "0,0"}
+        enough = g["mode"] != "frontier" or sum(bool(r["core"]) for r in g["rooms"].values()) >= 2
+        won = (
+            g["wave"] >= g["target"]
+            and "raider" not in kinds
+            and "beacon" in kinds
+            and base["core"]
+            and enough
+        )
+        if g["mode"] == "tutorial":
+            flags = [
+                g["stats"]["income"] > 0,
+                g["stats"]["timber"] > 0,
+                "tower" in kinds,
+                "forge" in kinds,
+                g["stats"]["forged"] >= 3,
+                bool(g["blueprints"]),
+                "beacon" in kinds,
+                bool(won),
+            ]
+            while g["lesson"] < len(LESSONS) and flags[g["lesson"]]:
+                g["lesson"] += 1
+        if won and g["mode"] != "peaceful" and g["state"] == "playing":
+            g["state"] = "won"
+            self.event("won")
+
+    def step(self):
+        g = self.g
+        g["tick"] += 1
+        g["effects"] = []
+        for tile in self.tiles.values():
+            kind = tile["kind"]
+            if kind == "crystal":
+                tile["stock"] = min(NODE_MAX[kind], tile["stock"] + 5)
+            elif kind == "tree" and g["tick"] % 4 == 0:
+                tile["stock"] = min(NODE_MAX[kind], tile["stock"] + 1)
+        if g["nextWave"] and g["tick"] >= g["nextWave"]:
+            self.raiders()
+        for u in list(self.units.values()):
+            if u["id"] not in self.units or g["state"] == "lost":
+                continue
+            u["cool"] = max(0, u["cool"] - 1)
+            try:
+                if u["side"] == "wild":
+                    self.raid(u)
+                elif u["kind"] in OPS:
+                    self.act(u)
+            except Invalid as e:
+                u.update(status=str(e), path=[], trace=[])
+        self.achievements()
+
+    def run(self, cmd):
+        self.g["effects"] = []
+        answer = self.command(cmd)
+        self.observe()
+        self.achievements()
+        return answer

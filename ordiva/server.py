@@ -1,0 +1,175 @@
+"""Loopback-only desktop launcher. A single SQLite row commits a complete tick."""
+
+import argparse
+import json
+import mimetypes
+import os
+import sqlite3
+import sys
+import threading
+import time
+import webbrowser
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from .cards import Invalid, check
+from .host import FEE, Host
+from .session import initial, load, request
+
+STATIC = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "web" / "dist"
+
+
+def data_dir():
+    override = os.environ.get("ORDIVA_HOME")
+    if override:
+        return Path(override)
+    if sys.platform == "win32":
+        return Path(os.environ["LOCALAPPDATA"]) / "Ordiva"
+    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "ordiva"
+
+
+class Storage:
+    def __init__(self, path):
+        self.path = path
+        self.host = Host()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(path)) as conn, conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS session (id INTEGER PRIMARY KEY, book TEXT, spent INTEGER)"
+            )
+            conn.execute("INSERT OR IGNORE INTO session VALUES(1, ?, 0)", (json.dumps(initial()),))
+
+    def handle(self, cmd):
+        check(isinstance(cmd, dict))
+        with closing(sqlite3.connect(self.path, timeout=10)) as db, db:
+            if cmd.get("op") == "host":
+                with self.host.lock:
+                    spent = db.execute("SELECT spent FROM session WHERE id=1").fetchone()[0]
+                    check(self.host.enabled, "noHost")
+                    check(self.host.info(spent)["tokens"] >= FEE, "noToken")
+                    candidate = self.host.generate(cmd.get("prompt"), cmd.get("target"))
+                    check(
+                        db.execute(
+                            "UPDATE session SET spent=spent+? WHERE id=1 AND spent+?<=?",
+                            (FEE, FEE, self.host.limit),
+                        ).rowcount
+                        == 1,
+                        "noToken",
+                    )
+                    db.commit()
+                    return {"card": candidate, "host": self.host.info(spent + FEE)}
+            db.execute("BEGIN IMMEDIATE")
+            raw, spent = db.execute("SELECT book, spent FROM session WHERE id=1").fetchone()
+            book = load(raw)
+            result = request(book, cmd)
+            if cmd.get("op") != "read":
+                data = json.dumps(book, ensure_ascii=False, separators=(",", ":"))
+                db.execute("UPDATE session SET book=? WHERE id=1", (data,))
+            return {**result, "host": self.host.info(spent)}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        # No request URLs or provider responses in launcher logs.
+        return
+
+    def reply(self, code, data, mime="application/json"):
+        body = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; frame-ancestors 'none'; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+            "connect-src 'self' https: http://127.0.0.1:* http://localhost:* http://[::1]:*; "
+            "object-src 'none'; base-uri 'none'",
+        )
+        self.end_headers()
+        self.wfile.write(body)
+
+    def valid_host(self):
+        return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
+
+    def do_GET(self):
+        if not self.valid_host():
+            return self.reply(403, {"error": "denied"})
+        url = urlsplit(self.path).path
+        if url == "/health":
+            return self.reply(200, {"ready": True})
+        path = (STATIC / (url.lstrip("/") or "index.html")).resolve()
+        if not path.is_relative_to(STATIC.resolve()) or not path.is_file():
+            return self.reply(404, {"error": "missing"})
+        self.reply(
+            200,
+            path.read_bytes(),
+            {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}.get(path.suffix)
+            or mimetypes.guess_type(path)[0]
+            or "application/octet-stream",
+        )
+
+    def do_POST(self):
+        origin = self.headers.get("Origin")
+        if (
+            not self.valid_host()
+            or self.path != "/api/play"
+            or origin
+            and origin != "http://" + self.headers["Host"]
+            or self.headers.get("X-Ordiva") != "1"
+            or self.headers.get_content_type() != "application/json"
+        ):
+            return self.reply(403, {"error": "denied"})
+        self.server.last_seen = time.monotonic()
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            check(0 < size <= 32768)
+            cmd = json.loads(self.rfile.read(size))
+            if isinstance(cmd, dict) and cmd.get("op") == "ping":
+                return self.reply(200, {"ok": True})
+            out = self.server.storage.handle(cmd)
+        except Invalid as e:
+            return self.reply(409 if str(e) == "stale" else 400, {"error": str(e)})
+        except (ValueError, TypeError, RecursionError):
+            return self.reply(400, {"error": "invalid"})
+        except (sqlite3.Error, OSError):
+            return self.reply(500, {"error": "saveError"})
+        self.reply(200, out)
+
+
+def create_server(port, path):
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server.storage = Storage(path)
+    server.last_seen = time.monotonic()
+    return server
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Ordiva")
+    parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--data", type=Path)
+    args = parser.parse_args()
+    if not (STATIC / "index.html").exists():
+        raise SystemExit("Build the interface first: npm --prefix web run build")
+    with create_server(args.port, (args.data or data_dir()) / "world.sqlite") as server:
+        url = f"http://127.0.0.1:{server.server_port}/"
+        if sys.stdout:
+            print(f"Ordiva  {url}", flush=True)
+        if not args.no_browser:
+            threading.Timer(0.3, webbrowser.open, args=(url,)).start()
+        server.timeout = 1
+        try:
+            while args.no_browser or time.monotonic() - server.last_seen < 180:
+                server.handle_request()
+        except KeyboardInterrupt:
+            return
+
+
+if __name__ == "__main__":
+    main()

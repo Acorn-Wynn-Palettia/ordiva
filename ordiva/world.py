@@ -1,0 +1,246 @@
+"""World generation, room transforms and four-way navigation."""
+
+from collections import deque
+from random import Random
+
+from .cards import FEE, PRESETS, check, integer
+
+SIZE = 15
+HALF = SIZE // 2
+CAPACITY = 9999
+STOCK_LIMIT = 999
+FULL = 48
+MINE = 64
+WOOD = 4
+NODE_MAX = {"crystal": 192, "tree": 12}
+# Construction costs include the mobile's starting wallet. Data is shared
+# with React in the rules response, so changing a price changes its tooltip.
+BLUEPRINTS = {
+    "worker": {"credit": 68, "hp": 35, "sight": 6},
+    "tower": {"credit": 65, "wood": 2, "hp": 95, "sight": 6, "range": 4},
+    "forge": {"credit": 45, "wood": 2, "hp": 85, "sight": 4},
+    "wall": {"credit": 12, "wood": 1, "hp": 115, "sight": 1},
+    "guard": {"credit": 98, "wood": 2, "hp": 75, "sight": 8, "range": 3},
+    "beacon": {"credit": 95, "wood": 4, "alloy": 3, "hp": 140, "sight": 10},
+    "core": {"hp": 180, "sight": 8},
+    "raider": {"hp": 30, "sight": 6, "range": 1},
+}
+MOBILE = ("worker", "guard", "raider")
+LAYERS = ("credit", "wood", "alloy")
+PRICES = {
+    "smelt": {"credit": 28, "wood": 2},
+    "chips": {"credit": 30, "wood": 1},
+    "repair": {"credit": 12},
+    "expand": {"credit": 125, "wood": 6, "alloy": 2},
+}
+STEPS = ((1, 0), (0, 1), (-1, 0), (0, -1))
+MODES = ("tutorial", "frontier", "peaceful")
+LESSONS = ("income", "timber", "tower", "forge", "alloy", "recipe", "beacon", "battle")
+
+
+def region(x):
+    return (x + HALF) // SIZE
+
+
+def room_id(x, y):
+    return f"{region(x)},{region(y)}"
+
+
+def local(x):
+    return x - SIZE * region(x)
+
+
+def absolute(room, offset):
+    return room * SIZE + offset
+
+
+def dist(a, b):
+    return abs(a[0] - b[0]) + abs(a[1] - b[1])
+
+
+def pos(obj):
+    return (obj["x"], obj["y"])
+
+
+def neighbors(p):
+    x, y = p
+    for dx, dy in STEPS:
+        yield x + dx, y + dy
+
+
+def inside(p, radius):
+    return max(abs(p[0]), abs(p[1])) <= radius
+
+
+def route(start, targets, blocks, radius, *, limit=None, room=None):
+    """BFS to a free target cell, returning steps without the start.
+
+    The empty route means already there. None means unreachable.
+    """
+    if start in targets:
+        return []
+    targets = {p for p in targets if inside(p, radius) and p not in blocks}
+    if not targets:
+        return None
+    via = {start: None}
+    queue = deque([(start, 0)])
+    while queue:
+        p, depth = queue.popleft()
+        if limit is not None and depth >= limit:
+            continue
+        for cell in neighbors(p):
+            if cell in via or cell in blocks or not inside(cell, radius):
+                continue
+            if room is not None and room_id(*cell) != room:
+                continue
+            via[cell] = p
+            if cell in targets:
+                path = []
+                while cell != start:
+                    path.append(cell)
+                    cell = via[cell]
+                return path[::-1]
+            queue.append((cell, depth + 1))
+    return None
+
+
+def add_unit(g, kind, x, y, home, card=None, side="me"):
+    g["seq"] += 1
+    u = {
+        "id": str(g["seq"]),
+        "kind": kind,
+        "side": side,
+        "home": home,
+        "x": x,
+        "y": y,
+        "hp": BLUEPRINTS[kind]["hp"],
+        "fuel": FULL if kind in ("guard", "worker") else 0,
+        "cargo": 0,
+        "material": "",
+        "cards": [card, None, None],
+        "mode": "main" if card else "static",
+        "status": "ready",
+        "order": None,
+        "path": [],
+        "cool": 0,
+        "trace": [],
+    }
+    g["units"][u["id"]] = u
+    return u
+
+
+def _land(cx, cy, rng, starter):
+    """Terrain is fixed by the seed. Roads to each border are kept passable."""
+    sx, sy = rng.choice([(1, -1), (-1, 1), (1, 1), (-1, -1), (0, 1), (1, 0), (0, -1)])
+    if starter:
+        # Same paths for the first lesson, with different controller placement.
+        sx, sy = rng.choice([(-1, 0), (0, 0), (0, 1), (1, 0)])
+    tiles = {}
+    clear = {(x, y) for x in range(-2, 3) for y in range(-2, 3)}
+    clear |= {(x, 0) for x in range(-7, 8)} | {(0, y) for y in range(-7, 8)}
+    for x, y in ((-5, -2), (3, -5), (5, 2), (-3, 5)):
+        if not starter:
+            x, y = x + rng.choice([-1, 0, 1]), y + rng.choice([-1, 0, 1])
+        tiles[x, y] = "crystal"
+    if starter:
+        for cell in [(-3, -1), (4, -2), (2, 4), (-6, 4)]:
+            tiles[cell] = "crystal"
+    # Small groves and ponds, with broken natural outlines.
+    patches = [
+        (-6, -5, "tree", 6),
+        (1, -6, "tree", 4),
+        (6, -2, "tree", 4),
+        (-5, 2, "tree", 4),
+        (-2, 4, "tree", 3),
+        (4, 5, "tree", 4),
+        (4, -4, "water", 7),
+        (-4, 5, "water", 6),
+        (-3, -4, "rock", 3),
+        (5, 3, "rock", 3),
+        (-6, 1, "rock", 2),
+    ]
+    flip = 1 if starter else rng.choice([-1, 1])
+    for x, y, typ, amount in patches:
+        patch = [(flip * x, y)]
+        for _ in range(amount * 6):
+            cell = (
+                patch[0]
+                if len(patch) == 1 and _ == 0
+                else rng.choice(list(neighbors(rng.choice(patch))))
+            )
+            if cell in clear or cell in tiles or not inside(cell, HALF):
+                continue
+            tiles[cell] = typ
+            patch.append(cell)
+            if len(patch) > amount:
+                break
+    tiles[-1, -3] = "tree"
+    tiles[3, 1] = "tree"
+    return (cx + sx, cy + sy), [
+        {"x": cx + x, "y": cy + y, "kind": k, "stock": NODE_MAX.get(k, 0)}
+        for (x, y), k in tiles.items()
+    ]
+
+
+def fresh(mode="tutorial", seed=1, library=None):
+    check(mode in MODES and integer(seed, 0, 2**31 - 1))
+    span = 0 if mode == "tutorial" else 1
+    g = {
+        "version": 1,
+        "seed": seed,
+        "mode": mode,
+        "radius": HALF + SIZE * span,
+        "tick": 0,
+        "seq": 0,
+        "units": {},
+        "rooms": {},
+        "tiles": [],
+        "blueprints": {},
+        "chips": 18,
+        "wave": 0,
+        "nextWave": 155 if mode == "frontier" else None,
+        "target": 4 if mode == "frontier" else 3,
+        "state": "playing",
+        "lesson": 0,
+        "seen": [],
+        "log": [],
+        "effects": [],
+        "stats": {"income": 0, "timber": 0, "kills": 0, "forged": 0, "spent": 0},
+        "library": {**PRESETS, **(library or {})},
+    }
+    for rx in range(-span, span + 1):
+        for ry in range(-span, span + 1):
+            cx, cy = rx * SIZE, ry * SIZE
+            rid = room_id(cx, cy)
+            (x, y), terrain = _land(cx, cy, Random(seed + 31 * rx + 113 * ry), span == 0)
+            g["tiles"].extend(terrain)
+            g["rooms"][rid] = {
+                "id": rid,
+                "cx": cx,
+                "cy": cy,
+                "x": x,
+                "y": y,
+                "core": None,
+                "credit": 0,
+                "wood": 0,
+                "alloy": 0,
+                "custom": {},
+            }
+    base = g["rooms"]["0,0"]
+    core = add_unit(g, "core", base["x"], base["y"], base["id"])
+    base.update(core=core["id"], credit=285 if span == 0 else 395)
+    if span == 0:
+        miner = add_unit(g, "worker", core["x"] - 1, core["y"], base["id"], "miner")
+        g["chips"] -= FEE
+        # An initial route preview, computed again when execution starts.
+        mineral = next(t for t in g["tiles"] if pos(t) == (-3, -1))
+        miner["path"] = (
+            route(
+                pos(miner),
+                set(neighbors(pos(mineral))),
+                {pos(t) for t in g["tiles"]} | {pos(core)},
+                HALF,
+            )
+            or []
+        )
+    return g
