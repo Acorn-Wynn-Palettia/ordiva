@@ -47,18 +47,32 @@
 
 ## 操作和存档
 
-拖动平移，滚轮或双指缩放，准星回中。空格运行或暂停，句号单步，数字 1–7 建造，M 看地图，C 打开卡库，H 查看帮助，右键或 Esc 取消。窗口中的设置可切换中文或英文。打开对话框会暂停当前时间，关闭后恢复。
+拖动平移，滚轮或双指缩放，准星回到当前房间中心。九岛世界放大时只看一岛，缩小时依据画面中心逐步显示周围 1–4 岛。拖过边界会改变右侧房间标识和上方库存。看准岛名和世界坐标，可以直接点邻岛的地块、建筑或旗标。空格运行或暂停，句号单步，数字 1–7 建造，M 看地图，C 打开卡库，H 查看帮助，右键或 Esc 取消。窗口中的设置可切换中文或英文。打开对话框会暂停当前时间，关闭后恢复。
 
 每次成功操作自动保存。四个槽位共享自建卡库，库存和进度分开。桌面默认保存到 Windows 的 `%LOCALAPPDATA%\Ordiva\world.sqlite` 或 Linux 的 `$XDG_DATA_HOME/ordiva/world.sqlite`（默认 `~/.local/share/ordiva/world.sqlite`）。Web 版保存在当前浏览器和来源，移动 HTML 文件、切换浏览器或清除站点数据可能使进度不可用。要迁移时点左上「世界与存档」，在源槽点向下箭头导出 JSON，在目标槽点向上箭头选取备份并导入。已有世界须确认覆盖。备份包含这个世界和共享自定义卡库，不含模型配置、额度和联机凭据。导入合并卡库，保留其他槽。请保管好备份，只导入可信来源的文件。本格式不读取历史分支存档。
 
-拓荒和自由建造在设置中可选「离线推进」。再次读取时，按上次操作后经过的秒数每秒补算一刻，最多 300 刻，敌人也会行动。默认关闭。
+拓荒、自由建造和对抗 AI 在设置中可选「离线推进」。再次读取时，按上次操作后经过的秒数每秒补算一刻，最多 300 刻，敌人也会行动。默认关闭。
 
-## 双人局域网协作
+## 与另一座基地对抗
 
-1. 房主在桌面版进入拓荒群岛或自由建造，选择「世界与存档」→「局域网协作」。核实本机私网 IPv4，点「开启协作」。`127.0.0.1` 仅供同机测试。
-2. 将访客地址和一次性邀请码私下交给同一可信网络内的一位队友。队友在浏览器打开地址并输入邀请码。这里使用未加密 HTTP，请勿在公共网络使用或向公网转发端口。
-3. 双方共同管理同一阵营。访客能建设、调度、补给、使用预设或已装载卡片。房主管理时钟、存档、拆除、配方登记和制卡。房主关闭对话框后可以运行游戏，访客打开自己的面板不会暂停房主。
-4. 同一标签页刷新可以重连。房主点「关闭协作」后旧邀请和访客权限失效。要更换队友请重新开启。遇到访问失败请核实双方同网、本机地址和系统的私网访问权限。独立 HTML 不提供开房服务。
+新建「对抗 AI 势力」可在桌面或独立 HTML 中游玩。桌面另有「双人对抗」，新建后点「邀请对手」开房。房主从 A2、对手从 C2 起步。双方各有 395 晶币和 18 芯片。已开拓的基地独立记库存，同阵营共用芯片。双方可以采同一处矿、争夺中岛 B2，主基地先被摧毁的一方落败。
+
+- 选巡卫机，在世界地图点「进攻」加敌岛名，或在检查器点「出击」后选择目标格。出击沿途自动开火，抵达射程后驻守。目标是位置，敌人移动后不会被隔空跟踪。出击可动用返程行动金。可主动补给或召回，行动金不足时进入返航。
+- 敌方基地位置以红色标识。双方主岛位置公开，其他敌军及前哨依赖当前视野。攻下非主基地会清空该岛库存、移除所属设施，幸存机器会退回所属阵营的主岛。旗标可重新争夺。
+- AI 也会采集、制造、侦察、建前哨并派兵。双人合作可以共同迎战 AI，双人对抗由另一名玩家控制敌方。对抗局没有信标胜利或胜后续玩。
+
+## 邀请另一名玩家
+
+桌面房主进入教程外的进行中世界，在「世界与存档」选择连接方式。每次允许一位受邀玩家。双人对抗使用独立阵营，其他模式为协作。连接方式不改变阵营。
+
+1. **局域网**。选择「局域网协作」或「局域网对抗」，填写本机私网 IPv4，点「开启房间」。使用未加密 HTTP，仅供可信私网使用。不要将局域网端口转发至公网。`127.0.0.1` 只能在同一台机器上访问。
+2. **公网联机**。准备公网可达的 HTTPS 地址和证书。填写对外的域名或 IPv4 及端口，例如 `play.example.org:8443`。省略外部端口表示 443。本机访客端口可以不同，需要自行确保转发正确。游戏不提供穿透、自动映射或中继。
+   - **游戏直接提供 HTTPS**。启动桌面游戏前，在环境变量 `ORDIVA_TLS_CERT` 和 `ORDIVA_TLS_KEY` 分别指定 PEM 证书链和匹配的无口令私钥文件路径。私钥只允许房主账户读取。证书需受访客浏览器信任，并包含所填域名或 IP。填写本机监听 IPv4，按需仅开放访客端口。
+   - **本机反向代理**。由已有的同机 HTTPS 代理处理证书，转发站点根路径到 `http://127.0.0.1:本机访客端口`，保留原始 Host 和 Origin。游戏只在回环地址接收该代理流量。不要转发桌面启动器的房主端口。
+3. **加入**。房主将访客链接与一次性邀请码私下发给对方。访客用浏览器打开链接，或在桌面版选择「通过地址加入」，输入完整链接或公网域名和端口。核对地址及证书后输入邀请码。不要忽略证书警告。访问失败请核实域名解析、外部端口、代理和防火墙。
+4. **暂停、重连与结束**。房主管理时间和存档，联机中不能切换世界。访客刷新原标签页可重连。双人对抗在访客未加入或超过 20 秒没有有效联机请求时暂停。重连后由房主恢复运行。点「关闭房间」立即撤销本次邀请与席位，重新开房可换人。
+
+协作访客能建设、调度、补给和使用预设或已装载卡。拆除、配方登记和制卡由房主管理。对抗访客可编辑己方卡片、配方和拆除己方建筑。两种访客都不使用房主模型。只加入可信房间，房主机器保存双方世界数据，包括对战访客在本局创建的卡片与配方。进行中的双人对抗先关闭房间再导出，备份只在桌面版恢复。不要分享含私人内容的存档。
 
 ---
 
@@ -70,8 +84,14 @@ Select **Begin**, then place a **Forester** near the base. Build a **Sentry** ne
 
 Select a machine to inspect its wallet, cargo, orders and card ports. Cards run from the first matching row. Port 0 is automatic, ports 1 and 2 are callable. Each installation costs 2 chips. In Frontier and Free build, choose a starter card yourself. Use the world map to send a ranger to a flag, or keep an order active across rooms with the arrow keys. Settle directly on the flag with a free neighboring tile. A stranded machine can draw credits from home or take a slow tow home. Frontier needs two bases, a home beacon and four cleared waves.
 
-Drag to pan, use the wheel or pinch to zoom. Space toggles the clock, period steps, 1–7 build, M opens the world map, C opens cards and H shows help. The game saves locally. Offline progression is opt-in outside the tutorial. Model services are optional and never needed to play.
+Drag to pan, use the wheel or pinch to zoom. Space toggles the clock, period steps, 1–7 build, M opens the world map, C opens cards and H shows help. The game saves locally. Offline progression is optional in Frontier, Free build and Rival colony. Model services are optional and never needed to play.
 
 Register a recipe in **Materials lab**, choose a foundry, then **Automate**. Adjust the target stock, save and install the card in port 0. Each batch uses the same ingredients as manual production and shares the six-tick smelting cooldown.
 
-Use **Worlds & saves** to export or import one world and the shared card collection. On desktop, open **LAN co-op** in Frontier or Free build. Choose this computer’s private IPv4 address. Share the guest address and single-use code privately with one teammate. The host controls time and saves. Use a trusted LAN only. The connection uses plain HTTP. Stop hosting to revoke access. The portable HTML edition is single-player.
+Zoom out to see up to four islands around the camera center. Select a tile across a seam or drag into the next room. **Rival colony** pits you against an economic AI. **Player duel** on desktop assigns the other seat to a human rival. Hold your capital and destroy theirs. Select a ranger and choose **Assault** on the map or in the inspector. The ranger can spend return funds and engages along the route. The two sides share deposits but have separate stocks, chips and sight.
+
+Use **Worlds & saves** to back up a world. Desktop hosts can invite a guest to any active non-tutorial world. **Player duel** needs an opponent. Other modes share one team. The host controls time and stores both players’ progress. Duel saves require desktop. The portable HTML edition runs solo.
+
+- On a trusted private network choose **LAN co-op** or **LAN duel** and your private IPv4. Never publish this plain HTTP port.
+- For **Internet**, enter a reachable domain or IPv4 with external port (default 443) and a local guest port. Direct HTTPS needs `ORDIVA_TLS_CERT` and `ORDIVA_TLS_KEY` pointing to a trusted PEM certificate chain and protected, unencrypted private key before launch. Alternatively, use a local HTTPS reverse proxy to the guest port on 127.0.0.1 and preserve Host and Origin. Never forward the owner port. Arrange routing and firewall access yourself.
+- Share the address and one-time invitation privately. Visit the link in a browser or use **Join by address**. Verify the site before entering the code. A duel pauses after 20 seconds without guest activity. Reconnect in the same tab. Stop hosting to revoke access.

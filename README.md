@@ -19,7 +19,11 @@
 
 晨光岛提供预装卡，拓荒群岛和自由建造要自行配卡。可从世界地图定位单位、派巡卫机前往旗标，在旗标上直接建立基地。机器能从所属基地补充行动金，行动金用尽时可慢速拖回。材料实验室登记配方后，用「自动生产」编辑并装载熔炉卡，按目标库存补货。
 
-左上「世界与存档」提供四个存档槽，可下载 JSON 备份，在同分支的桌面和网页端间迁移。桌面端可在可信局域网中邀请一位队友协作，访客用浏览器加入，房主管理时间与存档。独立 HTML 只支持单人。
+**跨岛观察**　九岛世界中拖动画面即可跨岛。拉远时围绕画面中心显示 1–4 岛，可直接点选邻岛的地格和单位。放大只看一岛，缩放不会把镜头拉回主基地。
+
+**基地对抗**　在「世界与存档」新建「对抗 AI 势力」或桌面版「双人对抗」。A2 和 C2 各自经营，争夺中岛和矿点。选巡卫机，在世界地图点「进攻」加岛名。摧毁对方主基地即获胜。
+
+**联机与存档**　桌面版可在可信局域网或自备的公网 HTTPS 地址邀请一名玩家。双人对抗为敌对，其他非教学世界为协作，也能合作对抗 AI。房主管理时钟和存档。请先看[地址与证书设置](docs/PLAY.md#邀请另一名玩家)，只对外开放访客端口。四个槽位支持 JSON 备份。双人对抗存档仅限桌面版，其余模式可在同分支桌面与 Web 间迁移。独立 HTML 仅单人。
 
 ## 在源码目录运行
 
@@ -35,12 +39,11 @@ python launcher.py
 
 ## 开发入口
 
-- [交付报告归档](docs/reports/) · [跨岛建设、生产与协作](docs/reports/Ordiva-2026-12-30-d838c25.md)
-
+- [交付报告归档](docs/reports/) · [动态视图、联机与阵营对抗](docs/reports/2026-12-30-islands-and-conflict.md) · [跨岛建设、生产与协作](docs/reports/Ordiva-2026-12-30-d838c25.md)
 - [项目任务书](docs/specification.md) · [Agent 工作规范](AGENTS.md)
 - [更新记录](CHANGELOG.md) · [待办和验收缺口](TODO.md)
 - [GitHub Actions](.github/workflows/ci.yml) · [许可证](LICENSE)
 
 ## English
 
-**Ordiva** is an automation and defense game for solo play or two-player LAN co-op on desktop. The standalone HTML edition runs solo. Build a supply chain, combine visible decision cards, explore the neighboring islands and defend the beacon. No model service is needed. Extract the playtest, start the launcher or open the portable HTML, then press **Begin**. See the [English quick start](docs/PLAY.md#english-quick-start).
+**Ordiva** is an automation and defense game. Build a supply chain, combine visible decision cards and zoom out to manage up to four islands at once. Defend the beacon or take on a rival colony. Desktop hosts can invite one guest for co-op or PvP on a trusted LAN or via their own reachable HTTPS endpoint. The standalone HTML edition supports solo play, including the AI rival. No model service is needed. Extract the playtest, start the launcher or open the portable HTML, then press **Begin**. See the [English quick start](docs/PLAY.md#english-quick-start).
