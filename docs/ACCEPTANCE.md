@@ -25,6 +25,8 @@ Linux x86-64、Python 3.12.14、Node.js 24、Playwright 1.62 与系统 Chromium�
 
 [首次远端运行](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/runs/52688762711)中 Linux 和 Windows 通过真实打包程序的完整浏览器测试，Web 文件入口超时。随后[诊断运行](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/runs/52689187050)把故障定位到工作线程装载。单文件版改用独立内嵌模块，将存档读写放回页面。[三平台复测](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/runs/52689594723)中，提交 `737129f` 的 Web 本地文件入口第 191 刻获胜，Linux 第 189 刻、Windows 第 193 刻获胜，三端均验证读档和卡库。此后又调整了前台时钟，发布以对应标签重新构建的检查结果为准。
 
+[时钟调整后的分支运行](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/runs/52690748253)中，Windows 和 Linux 通过。Web 第 193 刻获胜，但自动测试点击「继续建设」后未等存档完成就刷新，重新出现的结算对话框挡住了决策卡按钮。胜利与余晖的刻数相同，只比对刻数会误判。现要求刷新前确认余晖模式及结算框关闭，刷新后同时核实模式、对话框和刻数，再实际单步推进并打开卡库。云端回环 HTTP 复测在第 195 刻获胜，读档后单步到第 196 刻，导入、装卡和切换世界均通过。
+
 工作流按提交运行，三个目标均从解压后的成品启动 Chromium 黑盒测试。Windows 与 Web 文件入口以相应工作流的实际结果为准。请在 [Actions](https://github.com/Acorn-Wynn-Palettia/ordiva/actions) 核对分支、标签、提交号和运行日志，不用其他分支的检查结果代替。
 
 未在实体 Windows、触屏设备、Safari 或 Firefox 验收。默认浏览器自动弹出、签名及商店安装不在自动测试范围内。未调用真实主机模型、付费接口或本地权重，未发生模型扣费。没有多人联机实现。详细缺口见 [TODO](../TODO.md)。

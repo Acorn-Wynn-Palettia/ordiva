@@ -139,12 +139,20 @@ def run(url, out, full, headless):
         expect(loc(".outcome .stats b").last).to_have_text("6")
         shot("won")
         click("Keep building")
+        # Reload only after the saved command has returned. The tick itself
+        # does not change when the campaign switches from won to endless.
+        expect(loc("dialog .outcome")).not_to_be_visible()
+        expect(loc(".mission h2")).to_have_text("Afterglow")
         record("PASS three waves and victory")
         tick = loc(".time").inner_text()
         p.reload()
         p.wait_for_selector(".board", timeout=45000)
         expect(loc(".time")).to_have_text(tick)
-        record("PASS persisted after reload")
+        expect(loc(".mission h2")).to_have_text("Afterglow")
+        expect(loc("dialog .outcome")).not_to_be_visible()
+        click("Advance one tick")
+        expect(loc(".time")).to_have_text(f"Tick {int(tick.split()[-1]) + 1}")
+        record("PASS persisted after reload and advanced in Afterglow")
         if full:
             click("Decision cards")
             click("Model workshop")
