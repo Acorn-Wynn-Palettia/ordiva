@@ -1,0 +1,232 @@
+"""Black-box checks driven through Ordiva's visible controls in Chromium.
+
+Use a fresh launcher data directory. The script creates a save in an EMPTY
+slot, and intentionally refuses an already-played campaign.
+"""
+
+import argparse
+import json
+import os
+import shutil
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+
+def run(url, out, full, headless):
+    out.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as pl:
+        chromium = os.getenv("CHROMIUM") or shutil.which("chromium")
+        browser = pl.chromium.launch(executable_path=chromium, headless=headless)
+        p = browser.new_page(viewport={"width": 1440, "height": 900}, locale="en-US")
+        errors, requests = [], set()
+        p.on("pageerror", lambda e: errors.append(str(e)))
+        p.on(
+            "console",
+            lambda m: errors.append(m.text) if m.type == "error" else None,
+        )
+        p.on("request", lambda r: requests.add(urlsplit(r.url).hostname))
+        p.set_default_timeout(16000)
+        p.goto(url)
+        p.wait_for_selector(".board", timeout=45000)
+        p.evaluate("document.fonts.ready")
+        expect(p.locator(".time")).to_have_text("Tick 0")
+        loc = p.locator
+
+        def click(label):
+            p.get_by_role("button", name=label, exact=True).click()
+
+        def shot(name):
+            p.mouse.move(2, 2)
+            p.wait_for_timeout(240)
+            p.screenshot(path=out / (name + ".png"))
+
+        def cell(x, y):
+            # Tap the ground center, never a private state or engine API.
+            s = (900 - 85 - 119) / 803
+            p.mouse.click(
+                720 + (x - y) * 48 * s, 85 + (900 - 85 - 119) / 2 - 35 * s + (x + y) * 24 * s
+            )
+
+        def build(tool, x, y, card=None):
+            loc('[data-tool="' + tool + '"]').click()
+            expect(loc(".placement")).to_be_visible()
+            if card:
+                expect(loc(".placement select")).to_have_value(card)
+            cell(x, y)
+            expect(loc(".placement")).not_to_be_visible()
+
+        def speed(n=3):
+            for _ in range(n):
+                click("Game speed")
+            expect(loc(".speed")).to_have_text("8×")
+
+        def goal(n, timeout=16000):
+            expect(loc(".questLine b")).to_have_text(f"{n} / 8", timeout=timeout)
+
+        def halt():
+            click("Pause")
+            p.wait_for_timeout(240)
+
+        def credits():
+            return int(loc('[data-item="credit"] b').inner_text().replace(",", ""))
+
+        def start():
+            click("Run")
+
+        def show(label):
+            expect(p.get_by_text(label, exact=True).first).to_be_visible()
+
+        def record(msg):
+            print(f"{msg}   {loc('.time').inner_text()}   credits={credits()}", flush=True)
+
+        shot("first-light")
+        click("Advance one tick")
+        expect(loc(".time")).to_have_text("Tick 1")
+        speed()
+        start()
+        goal(2)
+        halt()
+        assert credits() > 285
+        record("PASS collected and unloaded")
+        build("logger", 0, -1, "logger")
+        start()
+        goal(3)
+        halt()
+        assert int(loc('[data-item="wood"] b').inner_text()) >= 4
+        record("PASS produced timber")
+        build("tower", 1, 0, "sentry")
+        goal(4)
+        build("forge", 1, 1, "foundry")
+        goal(5)
+        start()
+        goal(6)
+        halt()
+        record("PASS forged three alloy")
+        click("New material")
+        click("Register recipe")
+        show("Sun glass × 0")
+        loc(".modalBody button").filter(has_text="Produce").click()
+        show("Sun glass × 1")
+        click("Recycle")
+        show("Sun glass × 0")
+        click("Close")
+        goal(7)
+        if credits() < 95 or int(loc('[data-item="wood"] b').inner_text()) < 4:
+            start()
+            p.wait_for_function("""() => +document.querySelector('[data-item=credit] b').textContent>=150
+              && +document.querySelector('[data-item=wood] b').textContent>=8""")
+            halt()
+        build("beacon", -1, 1)
+        goal(8)
+        shot("settlement")
+        record("PASS recipe and beacon")
+        start()
+        expect(loc(".warning")).to_contain_text("Raid in progress", timeout=9000)
+        halt()
+        shot("raid")
+        start()
+        expect(loc("dialog .outcome h2")).to_have_text("Beacon online", timeout=90000)
+        expect(loc(".outcome .stats b").last).to_have_text("6")
+        shot("won")
+        click("Keep building")
+        record("PASS three waves and victory")
+        tick = loc(".time").inner_text()
+        p.reload()
+        p.wait_for_selector(".board", timeout=45000)
+        expect(loc(".time")).to_have_text(tick)
+        record("PASS persisted after reload")
+        if full:
+            click("Decision cards")
+            click("Model workshop")
+            prompt = loc(".workshop textarea").first.input_value()
+            assert '"worker"' in prompt and "JSON" in prompt and "always" in prompt
+            sample = {
+                "name": "Reserve",
+                "target": "worker",
+                "rules": [
+                    {"when": "lowFunds", "n": 100, "do": "mine"},
+                    {"when": "always", "n": 0, "do": "fell"},
+                ],
+            }
+            loc(".workshop textarea").last.fill(json.dumps(sample))
+            click("Import")
+            expect(loc(".cardView h3")).to_have_text("Reserve")
+            click("Edit a copy")
+            loc(".modalBody input[maxlength='32']").fill("Island route")
+            click("Add condition")
+            click("Save card")
+            expect(loc(".cardView h3")).to_have_text("Island route")
+            shot("cards")
+            click("Close")
+            cell(0, 0)
+            expect(loc(".inspector h2")).to_have_text("Base")
+            before = int(loc('[data-item="chip"] b').inner_text())
+            click("Port 1")
+            loc("dialog select").first.select_option("worker")
+            loc(".cardList button").filter(has_text="Reserve").click()
+            loc(".cardView button.primary").click()
+            expect(loc('[data-item="chip"] b')).to_have_text(str(before - 2))
+            expect(loc(".ports")).to_contain_text("Reserve")
+            click("Close")
+            record("PASS import, edit, paid install")
+            click("Worlds & saves")
+            loc(".saveRow").nth(1).get_by_role("button", name="New world").click()
+            loc(".choice").filter(has_text="Free build").click()
+            loc("dialog input[type=number]").fill("3")
+            click("Start a new world")
+            expect(loc(".time")).to_have_text("Tick 0")
+            loc("[data-tool=worker]").click()
+            expect(loc(".placement select")).to_have_value("")
+            loc(".placement select").select_option("miner")
+            click("Cancel")
+            loc("[data-tool=guard]").click()
+            expect(loc(".placement select")).to_have_value("")
+            assert loc(".placement select option[value='miner']").count() == 0
+            click("Cancel")
+            click("World map")
+            assert loc("button.region").count() == 9
+            loc(".region").filter(has_text="C2").click()
+            expect(loc(".mapBtn")).to_have_text("C2")
+            click("World map")
+            loc(".region").filter(has_text="B2").click()
+            click("Decision cards")
+            expect(loc(".cardList")).to_contain_text("Island route")
+            click("Close")
+            record("PASS new unconfigured world, map and shared cards")
+            click("Worlds & saves")
+            loc(".saveRow").nth(2).get_by_role("button", name="New world").click()
+            click("Start a new world")
+            for n in range(1, 9):
+                goal(n)
+                click("Skip")
+            expect(loc(".mission h2")).to_have_text("Explore the island")
+            click("Settings")
+            click("中文")
+            click("关闭")
+            expect(loc(".mission h2")).to_have_text("自由探索浮岛")
+            click("决策卡")
+            click("模型制卡")
+            assert "仅返回一个 JSON 对象" in loc(".workshop textarea").first.input_value()
+            click("关闭")
+            p.set_viewport_size({"width": 390, "height": 844})
+            shot("mobile")
+            click("设置")
+            click("English")
+            click("Close")
+            record("PASS 8 skips and live language switch")
+        browser.close()
+        assert requests <= {urlsplit(url).hostname, None}, requests
+        assert not errors, errors
+        print("PASS no uncaught or console errors, no third-party network requests", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--url", required=True)
+    parser.add_argument("--out", type=Path, default=Path("out/browser"))
+    parser.add_argument("--quick", action="store_true")
+    parser.add_argument("--headed", action="store_true")
+    args = parser.parse_args()
+    run(args.url, args.out, not args.quick, not args.headed)
