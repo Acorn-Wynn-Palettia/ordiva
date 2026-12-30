@@ -82,13 +82,24 @@ async function local(cmd: Command): Promise<Data> {
   }
 }
 
+let seat = ''
+try {
+  if (!standalone) seat = sessionStorage.getItem('ordiva-seat') || ''
+} catch {
+  /* In-memory access still works. */
+}
+
 async function native<T>(cmd: Command): Promise<T> {
   let res
   try {
-    res = await fetch('./api/play', {
+    res = await fetch(cmd.op === 'restore' ? './api/restore' : './api/play', {
       method: 'POST',
       body: JSON.stringify(cmd),
-      headers: { 'Content-Type': 'application/json', 'X-Ordiva': '1' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Ordiva': '1',
+        ...(seat ? { 'X-Ordiva-Seat': seat } : {}),
+      },
       redirect: 'error',
       signal: AbortSignal.timeout(cmd.op === 'host' ? 55000 : 12000),
     })
@@ -99,8 +110,20 @@ async function native<T>(cmd: Command): Promise<T> {
     throw new Error('disconnected')
   })
   if (!res.ok) throw new Error(data.error || 'invalid')
+  if (data?.needsInvite) throw new Error('invite')
   return data
 }
+export async function join(code: string) {
+  const result = await native<{ seat: string }>({ op: 'join', code })
+  seat = result.seat
+  try {
+    sessionStorage.setItem('ordiva-seat', seat)
+  } catch {
+    /* Refresh will require a new invitation. */
+  }
+}
+export const interfaces = () => native<{ addresses: string[] }>({ op: 'lanAddresses' })
+export const sync = (rev: number, joined: boolean) => native<Data | null>({ op: 'sync', rev, joined })
 export const play = (cmd: Command) => (standalone ? local(cmd) : native<Data>(cmd))
 export const hostRequest = (prompt: string, target: string) =>
   native<{ card: Card; host: Host }>({ op: 'host', prompt, target })

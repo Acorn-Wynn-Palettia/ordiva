@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import {
   Dices,
+  Download,
+  Upload,
   Trash2,
   HeartPulse,
   ArrowRight,
@@ -33,6 +35,7 @@ import {
 } from 'lucide-react'
 import { Cost, Icon, Modal, NumberField, Tool, cardName, useUI } from './ui'
 import {
+  distance,
   keyOf,
   local,
   movable,
@@ -46,9 +49,34 @@ import {
 } from './model'
 import type { Lang } from './i18n'
 import { standalone } from './transport'
+import { Coop } from './Coop'
 
-export function Worlds({ start }: { start: (slot: number, mode?: Mode, seed?: number) => void }) {
-  const { t, d } = useUI()
+export function Worlds({
+  start,
+}: {
+  start: (slot: number, mode?: Mode, seed?: number, text?: string, overwrite?: boolean) => void
+}) {
+  const { t, d, send, notify } = useUI()
+  const [restoring, setRestoring] = useState(false)
+  const [file, setFile] = useState<File>()
+  async function download(slot: number) {
+    const data = await send({ op: 'export', slot })
+    if (typeof data?.result !== 'string') return
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([data.result], { type: 'application/json' }))
+    link.download = `Ordiva-${slot + 1}-T${data.slots[slot]?.tick}.json`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 60000)
+  }
+  async function restore(slot: number) {
+    if (!file || file.size > 1024 * 1024 || !file.size) return notify(t('badSave'), true)
+    try {
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())
+      start(slot, undefined, undefined, text, confirmed)
+    } catch {
+      notify(t('badSave'), true)
+    }
+  }
   const [chosen, choose] = useState<number>()
   const [mode, setMode] = useState<Mode>('tutorial')
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 1000000))
@@ -57,6 +85,7 @@ export function Worlds({ start }: { start: (slot: number, mode?: Mode, seed?: nu
     <Modal title={t('worlds')} icon={PanelLeft}>
       {chosen === undefined ? (
         <div className="stack">
+          {!standalone && <Coop />}
           {d.slots.map((s, i) => (
             <div className="row saveRow" key={i}>
               <Icon
@@ -75,18 +104,45 @@ export function Worlds({ start }: { start: (slot: number, mode?: Mode, seed?: nu
                 </strong>
                 <p>{s ? t(s.mode) + ' · ' + t('tick', s.tick) + ' · ' + t(s.state) : t('empty')}</p>
               </div>
-              {s && d.slot !== String(i) && (
-                <button className="primary" onClick={() => start(i)}>
-                  {t('loadSave')}
-                </button>
-              )}
-              <button className="soft" onClick={() => choose(i)}>
-                <Plus size={17} />
-                {t('newWorld')}
-              </button>
+              <div className="row saveTools">
+                {s && (
+                  <Tool
+                    icon={Download}
+                    label={t('backup')}
+                    className="soft"
+                    onClick={() => download(i)}
+                  />
+                )}
+                {!d.lan?.active && (
+                  <>
+                    <Tool
+                      icon={Upload}
+                      label={t('restore')}
+                      className="soft"
+                      onClick={() => {
+                        setRestoring(true)
+                        choose(i)
+                      }}
+                    />
+                    {s && d.slot !== String(i) && (
+                      <button className="primary" onClick={() => start(i)}>
+                        {t('loadSave')}
+                      </button>
+                    )}
+                    <button className="soft" onClick={() => choose(i)}>
+                      <Plus size={17} />
+                      {t('newWorld')}
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           ))}
-          <p>{t(standalone ? 'localSave' : 'desktopSave')}</p>
+          {!d.lan?.guest && (
+            <p>
+              {t(standalone ? 'localSave' : 'desktopSave')} {t('transferInfo')}
+            </p>
+          )}
         </div>
       ) : (
         <div className="stack">
@@ -94,31 +150,57 @@ export function Worlds({ start }: { start: (slot: number, mode?: Mode, seed?: nu
             className="inline"
             onClick={() => {
               choose(undefined)
+              setRestoring(false)
+              setFile(undefined)
               confirm(false)
             }}
           >
             <ArrowLeft size={16} />
             {t('slot', chosen + 1)}
           </button>
-          {(['tutorial', 'frontier', 'peaceful'] as Mode[]).map((m, i) => (
-            <button key={m} className="row choice" aria-pressed={mode === m} onClick={() => setMode(m)}>
-              <Icon name={(['core', 'guard', 'tree'] as const)[i]} size={52} />
-              <span className="grow">
-                <strong>{t(m)}</strong>
-                <small>{t(m + 'Desc')}</small>
-              </span>
-              {mode === m && <Check />}
-            </button>
-          ))}
-          <div className="row">
-            <NumberField label={t('seed')} n={seed} max={2147483647} set={setSeed} />
-            <Tool
-              icon={Dices}
-              label={t('random')}
-              className="soft"
-              onClick={() => setSeed(Math.floor(Math.random() * 1000000))}
-            />
-          </div>
+          {restoring ? (
+            <div className="stack">
+              <strong>{t('restore')}</strong>
+              <p>{t('transferInfo')}</p>
+              <label className="soft backupPicker">
+                <Upload size={18} />
+                <span>{file?.name || t('backupFile')}</span>
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  aria-label={t('backupFile')}
+                  onChange={(e) => setFile(e.currentTarget.files?.[0])}
+                />
+              </label>
+            </div>
+          ) : (
+            <>
+              {(['tutorial', 'frontier', 'peaceful'] as Mode[]).map((m, i) => (
+                <button
+                  key={m}
+                  className="row choice"
+                  aria-pressed={mode === m}
+                  onClick={() => setMode(m)}
+                >
+                  <Icon name={(['core', 'guard', 'tree'] as const)[i]} size={52} />
+                  <span className="grow">
+                    <strong>{t(m)}</strong>
+                    <small>{t(m + 'Desc')}</small>
+                  </span>
+                  {mode === m && <Check />}
+                </button>
+              ))}
+              <div className="row">
+                <NumberField label={t('seed')} n={seed} max={2147483647} set={setSeed} />
+                <Tool
+                  icon={Dices}
+                  label={t('random')}
+                  className="soft"
+                  onClick={() => setSeed(Math.floor(Math.random() * 1000000))}
+                />
+              </div>
+            </>
+          )}
           {d.slots[chosen] && (
             <label className="row danger">
               <input type="checkbox" checked={confirmed} onChange={(e) => confirm(e.target.checked)} />
@@ -127,10 +209,12 @@ export function Worlds({ start }: { start: (slot: number, mode?: Mode, seed?: nu
           )}
           <button
             className="primary"
-            disabled={!!d.slots[chosen] && !confirmed}
-            onClick={() => start(chosen, mode, seed)}
+            disabled={(!!d.slots[chosen] && !confirmed) || (restoring && !file)}
+            onClick={() =>
+              restoring ? restore(chosen) : start(chosen, mode, seed, undefined, confirmed)
+            }
           >
-            {t(d.slots[chosen] ? 'replace' : 'new')}
+            {t(restoring ? 'restore' : d.slots[chosen] ? 'replace' : 'new')}
             <ArrowRight size={18} />
           </button>
         </div>
@@ -193,7 +277,7 @@ export function Settings({
             {t(reduce ? 'on' : 'off')}
           </button>
         </div>
-        {d.world.mode !== 'tutorial' && (
+        {!d.lan?.active && d.world.mode !== 'tutorial' && (
           <>
             <div className="row">
               <RotateCcw size={18} />
@@ -215,7 +299,7 @@ export function Settings({
           {t('help')}
           <ChevronRight size={17} />
         </button>
-        <p>{t(standalone ? 'localSave' : 'desktopSave')}</p>
+        <p>{t(d.lan?.guest ? 'guestInfo' : standalone ? 'localSave' : 'desktopSave')}</p>
         <p className="meta">
           Ordiva · {d.version} · {t('seed')} {d.world.seed}
         </p>
@@ -279,8 +363,13 @@ export function Log({ jump }: { jump: (p: Point) => void }) {
   )
 }
 
-export function Lab({ room }: { room: Room }) {
+export function Lab({ room, automate }: { room: Room; automate: (u: Unit, name: string) => void }) {
   const { t, d, send, notify } = useUI()
+  const furnaces = Object.values(d.world.units).filter(
+    (u) => u.home === room.id && u.kind === 'forge' && u.side === 'me'
+  )
+  const [forgeId, setForgeId] = useState('')
+  const forge = furnaces.find((u) => u.id === forgeId) || furnaces[0]
   const [name, setName] = useState(t('sampleName'))
   const [credit, setCredit] = useState(10),
     [wood, setWood] = useState(1),
@@ -300,28 +389,58 @@ export function Lab({ room }: { room: Room }) {
           <strong className="grow">{t('room', roomName(room))}</strong>
           <Cost price={{ credit: room.credit, wood: room.wood, alloy: room.alloy }} />
         </div>
-        <div className="subpanel stack">
-          <h3>{t('invent')}</h3>
-          <label>
-            {t('newName')}
-            <input value={name} maxLength={16} onChange={(e) => setName(e.target.value)} />
-          </label>
-          <div className="fields">
-            <NumberField label={t('credit')} n={credit} max={200} min={1} set={setCredit} />
-            <NumberField label={t('wood')} n={wood} max={12} set={setWood} />
-            <NumberField label={t('value')} n={value} max={200} min={2} set={setValue} />
-          </div>
-          <strong className={total <= value ? 'danger' : ''}>{t('worth', total, value)}</strong>
-          <p>{t('registerInfo')}</p>
-          <button
-            className="primary"
-            disabled={total <= value || value < 2 || credit < 1 || !name.trim() || !room.core}
-            onClick={create}
-          >
-            {t('recipe')}
-            <Plus size={18} />
-          </button>
-        </div>
+        {d.lan?.guest ? (
+          <p>{t('guestRecipes')}</p>
+        ) : (
+          <>
+            <div className="subpanel stack">
+              <h3>{t('invent')}</h3>
+              <label>
+                {t('newName')}
+                <input value={name} maxLength={16} onChange={(e) => setName(e.target.value)} />
+              </label>
+              <div className="fields">
+                <NumberField label={t('credit')} n={credit} max={200} min={1} set={setCredit} />
+                <NumberField label={t('wood')} n={wood} max={12} set={setWood} />
+                <NumberField label={t('value')} n={value} max={200} min={2} set={setValue} />
+              </div>
+              <strong className={total <= value ? 'danger' : ''}>{t('worth', total, value)}</strong>
+              <p>{t('registerInfo')}</p>
+              <button
+                className="primary"
+                disabled={total <= value || value < 2 || credit < 1 || !name.trim() || !room.core}
+                onClick={create}
+              >
+                {t('recipe')}
+                <Plus size={18} />
+              </button>
+            </div>
+            {Object.keys(d.world.blueprints).length > 0 && (
+              <div className="subpanel stack">
+                {forge ? (
+                  <label>
+                    {t('productionAt')}
+                    <select
+                      aria-label={t('productionAt')}
+                      value={forge.id}
+                      onChange={(e) => setForgeId(e.target.value)}
+                    >
+                      {furnaces.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {t('forge')} #{u.id} · ({local(u.x)}, {local(u.y)}) ·{' '}
+                          {cardName(u.cards[0], d, t)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <p>{t('needForge')}</p>
+                )}
+                {forge && <small>{t('forgeAutomation')}</small>}
+              </div>
+            )}
+          </>
+        )}
         {Object.entries(d.world.blueprints).map(([k, s]) => (
           <div className="row wraps" key={k}>
             <span className="grow">
@@ -342,6 +461,12 @@ export function Lab({ room }: { room: Room }) {
             >
               {t('recycle')}
             </button>
+            {!d.lan?.guest && forge && (
+              <button className="soft" onClick={() => automate(forge, k)}>
+                <Anvil size={16} />
+                {t('automate')}
+              </button>
+            )}
           </div>
         ))}
       </div>
@@ -349,93 +474,175 @@ export function Lab({ room }: { room: Room }) {
   )
 }
 
-export function WorldMap({ room, go }: { room: Room; go: (r: Room) => void }) {
+type MapProps = {
+  room: Room
+  go: (r: Room) => void
+  locate: (u: Unit) => void
+  dispatch: (u: Unit, r: Room) => void
+  active?: Unit
+  ordering: boolean
+}
+export function WorldMap({ room, go, locate, dispatch, active, ordering }: MapProps) {
   const {
     d: { world: g },
     t,
   } = useUI()
+  const mobile = Object.values(g.units).filter((u) => u.side === 'me' && movable(u))
+  const sites = Object.values(g.rooms).filter((r) => !r.core)
+  const [target, setTarget] = useState('')
+  const ranger = active?.side === 'me' && active.kind === 'guard' ? active : undefined
+  if (ranger) sites.sort((a, b) => distance(a, ranger) - distance(b, ranger))
+  const destination =
+    sites.find((s) => s.id === target) || sites.find((s) => s.id === room.id) || sites[0]
+  const single = g.mode === 'tutorial'
   return (
-    <Modal title={t('overview')} icon={Map}>
-      <div className="stack">
-        <div className={'worldGrid ' + (g.mode === 'tutorial' ? 'single' : '')}>
-          {Object.values(g.rooms).map((r) => (
-            <button
-              key={r.id}
-              className="region"
-              aria-pressed={room.id === r.id}
-              style={g.mode === 'tutorial' ? {} : { gridColumn: r.cx / 15 + 2, gridRow: r.cy / 15 + 2 }}
-              onClick={() => go(r)}
-            >
-              <b>{roomName(r)}</b>
-              <svg viewBox="0 0 150 150">
-                <rect width={150} height={150} fill="#82acb0" rx="7" />
-                {g.mode === 'tutorial' ? (
-                  <rect width="150" height="150" fill="#b2d576" rx={7} />
-                ) : (
-                  g.seen.map((k) => {
-                    const [x, y] = k.split(',').map(Number)
-                    return roomOf({ x, y }) === r.id ? (
+    <Modal title={t('overview')} icon={Map} wide={!single}>
+      <div className={single ? 'stack' : 'mapLayout'}>
+        <div className="stack">
+          <div className={'worldGrid ' + (g.mode === 'tutorial' ? 'single' : '')}>
+            {Object.values(g.rooms).map((r) => (
+              <button
+                key={r.id}
+                className="region"
+                aria-pressed={room.id === r.id}
+                aria-label={t('room', roomName(r)) + ' · ' + t(r.core ? 'core' : 'site')}
+                style={
+                  g.mode === 'tutorial' ? {} : { gridColumn: r.cx / 15 + 2, gridRow: r.cy / 15 + 2 }
+                }
+                onClick={() => go(r)}
+              >
+                <b>{roomName(r)}</b>
+                <svg viewBox="0 0 150 150">
+                  <rect width={150} height={150} fill="#82acb0" rx="7" />
+                  {g.mode === 'tutorial' ? (
+                    <rect width="150" height="150" fill="#b2d576" rx={7} />
+                  ) : (
+                    g.seen.map((k) => {
+                      const [x, y] = k.split(',').map(Number)
+                      return roomOf({ x, y }) === r.id ? (
+                        <rect
+                          key={k}
+                          x={(local(x) + 7) * 10}
+                          y={(local(y) + 7) * 10}
+                          width="10.1"
+                          height="10.1"
+                          fill="#b2d576"
+                        />
+                      ) : null
+                    })
+                  )}
+                  {g.tiles
+                    .filter((o) => roomOf(o) === r.id)
+                    .map((o) => (
                       <rect
-                        key={k}
-                        x={(local(x) + 7) * 10}
-                        y={(local(y) + 7) * 10}
-                        width="10.1"
-                        height="10.1"
-                        fill="#b2d576"
+                        key={keyOf(o)}
+                        x={(local(o.x) + 7) * 10}
+                        y={(local(o.y) + 7) * 10}
+                        width={10}
+                        height={10}
+                        rx={2}
+                        fill={
+                          { water: '#2bbccf', crystal: '#ffbc26', tree: '#348869', rock: '#758785' }[
+                            o.kind
+                          ]
+                        }
                       />
-                    ) : null
-                  })
-                )}
-                {g.tiles
-                  .filter((o) => roomOf(o) === r.id)
-                  .map((o) => (
-                    <rect
-                      key={keyOf(o)}
-                      x={(local(o.x) + 7) * 10}
-                      y={(local(o.y) + 7) * 10}
-                      width={10}
-                      height={10}
-                      rx={2}
-                      fill={
-                        { water: '#2bbccf', crystal: '#ffbc26', tree: '#348869', rock: '#758785' }[
-                          o.kind
-                        ]
+                    ))}
+                  {Object.values(g.units)
+                    .filter((u) => roomOf(u) === r.id)
+                    .map((u) => (
+                      <circle
+                        key={u.id}
+                        cx={(local(u.x) + 7) * 10 + 5}
+                        cy={(local(u.y) + 7) * 10 + 5}
+                        r={u.kind === 'core' ? 7 : 4.7}
+                        stroke="#174f56"
+                        strokeWidth="1.5"
+                        fill={u.side !== 'me' ? '#ff6845' : u.id === active?.id ? '#ffc04b' : '#fff'}
+                      />
+                    ))}
+                  {!r.core && (
+                    <path
+                      d={
+                        'M' +
+                        ((local(r.x) + 7) * 10 + 5) +
+                        ' ' +
+                        ((local(r.y) + 7) * 10 + 5) +
+                        ' v-19 l13 6 -13 5'
                       }
+                      stroke="#24495a"
+                      strokeWidth={2}
+                      fill="#ff9941"
                     />
-                  ))}
-                {Object.values(g.units)
-                  .filter((u) => roomOf(u) === r.id)
-                  .map((u) => (
-                    <circle
-                      key={u.id}
-                      cx={(local(u.x) + 7) * 10 + 5}
-                      cy={(local(u.y) + 7) * 10 + 5}
-                      r={u.kind === 'core' ? 7 : 4.7}
-                      stroke="#174f56"
-                      strokeWidth="1.5"
-                      fill={u.side === 'me' ? '#fff' : '#ff6845'}
-                    />
-                  ))}
-                {!r.core && (
-                  <path
-                    d={
-                      'M' +
-                      ((local(r.x) + 7) * 10 + 5) +
-                      ' ' +
-                      ((local(r.y) + 7) * 10 + 5) +
-                      ' v-19 l13 6 -13 5'
-                    }
-                    stroke="#24495a"
-                    strokeWidth={2}
-                    fill="#ff9941"
-                  />
-                )}
-              </svg>
-              <small>{t(r.core ? 'core' : 'site')}</small>
-            </button>
-          ))}
+                  )}
+                </svg>
+                <small>{t(r.core ? 'core' : 'site')}</small>
+              </button>
+            ))}
+          </div>
+          <p>{t(single ? 'tutorialDesc' : ordering ? 'selectAcross' : 'mapHelp')}</p>
         </div>
-        <p>{t(g.mode === 'tutorial' ? 'tutorialDesc' : 'mapHelp')}</p>
+        {!single && (
+          <div className="stack mapRoster">
+            {ranger && destination && (
+              <div className="subpanel stack">
+                <b>{t('surveyRoute', ranger.id)}</b>
+                <select
+                  aria-label={t('target')}
+                  value={destination.id}
+                  onChange={(e) => setTarget(e.target.value)}
+                >
+                  {sites.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {roomName(s)} · ({local(s.x)}, {local(s.y)})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  className="primary"
+                  onClick={() => dispatch(ranger, destination)}
+                  disabled={same(ranger, destination)}
+                >
+                  <Flag size={15} />
+                  {t('goToSite')}
+                </button>
+              </div>
+            )}
+            <h3>{t('islandBases')}</h3>
+            {Object.values(g.rooms)
+              .filter((r) => r.core)
+              .map((r) => (
+                <button key={r.id} className="choice row wraps" onClick={() => locate(g.units[r.core!])}>
+                  <House size={16} />
+                  <b>{roomName(r)}</b>
+                  <Cost price={{ credit: r.credit, wood: r.wood, alloy: r.alloy }} />
+                </button>
+              ))}
+            <h3>
+              {t('fleet')} · {mobile.length}
+            </h3>
+            {mobile.map((u) => (
+              <button
+                className="choice row"
+                key={u.id}
+                aria-pressed={u.id === active?.id}
+                onClick={() => locate(u)}
+              >
+                <Icon name={u.cards[0] === 'logger' ? 'logger' : u.kind} size={32} />
+                <span className="grow">
+                  <b>
+                    {t(u.cards[0] === 'logger' ? 'logger' : u.kind)} #{u.id} ·{' '}
+                    {roomName(g.rooms[roomOf(u)])}
+                  </b>
+                  <small>
+                    {t(u.status)} · {t('fuel')} {u.fuel}
+                  </small>
+                </span>
+                <Crosshair size={15} />
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </Modal>
   )
@@ -474,7 +681,7 @@ export function LayersDialog({ layer, setLayer }: { layer: string; setLayer: (s:
 
 export function Outcome({ reset }: { reset: () => void }) {
   const {
-    d: { world: g },
+    d: { world: g, lan },
     t,
     send,
     close,
@@ -494,21 +701,27 @@ export function Outcome({ reset }: { reset: () => void }) {
             </div>
           ))}
         </div>
-        {won && (
-          <button
-            className="primary"
-            onClick={async () => {
-              if (await send({ op: 'resume' })) close()
-            }}
-          >
-            <Play size={17} />
-            {t('freePlay')}
-          </button>
+        {lan?.guest ? (
+          <p>{t('guestInfo')}</p>
+        ) : (
+          <>
+            {won && (
+              <button
+                className="primary"
+                onClick={async () => {
+                  if (await send({ op: 'resume' })) close()
+                }}
+              >
+                <Play size={17} />
+                {t('freePlay')}
+              </button>
+            )}
+            <button className={won ? 'soft' : 'primary'} onClick={reset}>
+              <RotateCcw size={17} />
+              {t('restart')}
+            </button>
+          </>
         )}
-        <button className={won ? 'soft' : 'primary'} onClick={reset}>
-          <RotateCcw size={17} />
-          {t('restart')}
-        </button>
       </div>
     </Modal>
   )
@@ -518,12 +731,18 @@ export function Inspector({
   cell,
   u,
   exit,
+  viewed,
+  locate,
+  overview,
   order,
   cards,
 }: {
   cell: Point
   u?: Unit
   exit: () => void
+  viewed: string
+  locate: (u: Unit) => void
+  overview: () => void
   order: () => void
   cards: (unit: Unit, port: number) => void
 }) {
@@ -548,6 +767,10 @@ export function Inspector({
   const label = u && u.cards[0] === 'logger' ? 'logger' : kind
   const command = (op: string) => send({ op, id })
   const prices = d.rules.prices
+  const atSite = !r.core && same(cell, r)
+  const surveyor = u?.side === 'me' && u.kind === 'guard' && distance(u, r) <= 2
+  const home = u && g.rooms[u.home]
+  const supply = u && home ? Math.min(home.credit, d.rules.fuel - u.fuel) : 0
   return (
     <aside className="inspector surface" aria-label={t('detail')}>
       <div className="row inspectorHead">
@@ -574,11 +797,33 @@ export function Inspector({
             {tile.stock < 0 ? '?' : tile.stock}
           </div>
         )}
-        {kind === 'site' && (
+        {u && own && movableUnit && g.mode !== 'tutorial' && home && (
+          <div className="row wraps">
+            {viewed !== r.id && (
+              <button className="primary" onClick={() => locate(u)}>
+                <Crosshair size={16} />
+                {t('locate')} · {roomName(r)}
+              </button>
+            )}
+            <button className="soft" onClick={overview}>
+              <Map size={15} />
+              {t('overview')}
+            </button>
+            {home.core && (
+              <button className="inline" onClick={() => locate(g.units[home.core!])}>
+                {t('homeRoom', roomName(home))}
+              </button>
+            )}
+          </div>
+        )}
+        {!r.core && (surveyor || (atSite && (!u || (own && movableUnit)))) && (
           <button
             className="primary"
             onClick={async () => {
-              if (await send({ op: 'expand', room: r.id })) exit()
+              if (await send({ op: 'expand', room: r.id, id: surveyor ? u?.id : undefined })) {
+                exit()
+                notify(t('settled'))
+              }
             }}
           >
             <Flag size={16} />
@@ -706,12 +951,33 @@ export function Inspector({
                     )}
                   </div>
                 )}
+                {movableUnit && !!u.order && u.order.action !== 'home' && (
+                  <button className="soft" onClick={() => send({ op: 'order', id, action: 'home' })}>
+                    <House size={16} />
+                    {t('return')}
+                  </button>
+                )}
+                {movableUnit && home && u.fuel < d.rules.fuel && (
+                  <button
+                    className="soft"
+                    disabled={!supply}
+                    onClick={async () => {
+                      const reply = await send({ op: 'supply', id })
+                      if (reply) notify(t('supplied', Number(reply.result)))
+                    }}
+                  >
+                    <Route size={16} />
+                    {t('supplyFrom', roomName(home))}
+                    <Cost price={{ credit: supply }} />
+                  </button>
+                )}
                 {u.hp < plan.hp && (
                   <button className="soft" onClick={() => command('repair')}>
                     {t('repair')} <Cost price={prices.repair} />
                   </button>
                 )}
-                {u.kind !== 'core' &&
+                {!d.lan?.guest &&
+                  u.kind !== 'core' &&
                   (confirm ? (
                     <div className="stack">
                       <p>{t('confirmScrap')}</p>

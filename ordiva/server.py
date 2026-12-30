@@ -1,4 +1,4 @@
-"""Loopback-only desktop launcher. A single SQLite row commits a complete tick."""
+"""Desktop launcher with a loopback owner and an optional, restricted guest listener."""
 
 import argparse
 import json
@@ -14,9 +14,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .cards import Invalid, check
+from .backup import MAX_BYTES
+from .cards import Invalid, check, check_recipes
 from .host import FEE, Host
-from .session import initial, load, request
+from .lan import Coop, addresses
+from .session import initial, load, request, state
 
 STATIC = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "web" / "dist"
 
@@ -34,6 +36,7 @@ class Storage:
     def __init__(self, path):
         self.path = path
         self.host = Host()
+        self.coop = Coop()
         path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(path)) as conn, conn:
             conn.execute(
@@ -41,15 +44,24 @@ class Storage:
             )
             conn.execute("INSERT OR IGNORE INTO session VALUES(1, ?, 0)", (json.dumps(initial()),))
 
-    def handle(self, cmd):
-        check(isinstance(cmd, dict))
+    def handle(self, cmd, source=None, token=None):
+        check(isinstance(cmd, dict) and isinstance(cmd.get("op"), str))
+        op = cmd["op"]
+        guest = source is not None
+        if not guest and op == "lanAddresses":
+            return {"addresses": addresses()}
         with closing(sqlite3.connect(self.path, timeout=10)) as db, db:
-            if cmd.get("op") == "host":
+            if not guest and op == "host":
                 with self.host.lock:
                     spent = db.execute("SELECT spent FROM session WHERE id=1").fetchone()[0]
                     check(self.host.enabled, "noHost")
                     check(self.host.info(spent)["tokens"] >= FEE, "noToken")
                     candidate = self.host.generate(cmd.get("prompt"), cmd.get("target"))
+                    if candidate["target"] == "forge":
+                        latest = load(
+                            db.execute("SELECT book FROM session WHERE id=1").fetchone()[0]
+                        )
+                        check_recipes(candidate, latest["saves"][latest["slot"]]["blueprints"])
                     check(
                         db.execute(
                             "UPDATE session SET spent=spent+? WHERE id=1 AND spent+?<=?",
@@ -60,14 +72,42 @@ class Storage:
                     )
                     db.commit()
                     return {"card": candidate, "host": self.host.info(spent + FEE)}
-            db.execute("BEGIN IMMEDIATE")
-            raw, spent = db.execute("SELECT book, spent FROM session WHERE id=1").fetchone()
-            book = load(raw)
-            result = request(book, cmd)
-            if cmd.get("op") != "read":
-                data = json.dumps(book, ensure_ascii=False, separators=(",", ":"))
-                db.execute("UPDATE session SET book=? WHERE id=1", (data,))
-            return {**result, "host": self.host.info(spent)}
+            coop = self.coop
+            with coop.lock:
+                if guest:
+                    joined = coop.guest_request(source, token, cmd)
+                    if joined:
+                        return joined
+                db.execute("BEGIN IMMEDIATE")
+                raw, spent = db.execute("SELECT book, spent FROM session WHERE id=1").fetchone()
+                book = load(raw)
+                if op in ("lanStart", "lanStop"):
+                    if op == "lanStart":
+                        check(type(cmd.get("rev")) is int and cmd["rev"] == book["rev"], "stale")
+                        coop.start(cmd.get("ip"), self, Handler, book)
+                    else:
+                        coop.stop()
+                    return {**state(book), "host": self.host.info(spent), "lan": coop.info()}
+                if coop.server:
+                    cmd = coop.prepare(book, cmd, guest)
+                if op == "sync":
+                    if (
+                        coop.server
+                        and cmd.get("rev") == book["rev"]
+                        and (guest or cmd.get("joined") == bool(coop.seat))
+                    ):
+                        return None
+                    cmd = {"op": "read"}
+                result = request(book, cmd)
+                if op not in ("read", "sync", "export"):
+                    data = json.dumps(book, ensure_ascii=False, separators=(",", ":"))
+                    db.execute("UPDATE session SET book=? WHERE id=1", (data,))
+                    db.commit()
+                    if coop.server:
+                        coop.committed(op, book["rev"])
+                if guest:
+                    return coop.guest_view(result)
+                return {**result, "host": self.host.info(spent), "lan": coop.info()}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -95,7 +135,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def valid_host(self):
-        return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
+        return (
+            self.headers.get("Host") == f"{self.server.server_address[0]}:{self.server.server_port}"
+        )
 
     def do_GET(self):
         if not self.valid_host():
@@ -118,7 +160,9 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if (
             not self.valid_host()
-            or self.path != "/api/play"
+            or self.path not in ("/api/play", "/api/restore")
+            or self.server.guest
+            and self.path != "/api/play"
             or origin
             and origin != "http://" + self.headers["Host"]
             or self.headers.get("X-Ordiva") != "1"
@@ -128,11 +172,15 @@ class Handler(BaseHTTPRequestHandler):
         self.server.last_seen = time.monotonic()
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            check(0 < size <= 32768)
+            restore = self.path == "/api/restore"
+            check(0 < size <= (2 * MAX_BYTES + 512 if restore else 32768))
             cmd = json.loads(self.rfile.read(size))
+            check(isinstance(cmd, dict) and (cmd.get("op") == "restore") == restore)
             if isinstance(cmd, dict) and cmd.get("op") == "ping":
                 return self.reply(200, {"ok": True})
-            out = self.server.storage.handle(cmd)
+            out = self.server.storage.handle(
+                cmd, self.server if self.server.guest else None, self.headers.get("X-Ordiva-Seat")
+            )
         except Invalid as e:
             return self.reply(409 if str(e) == "stale" else 400, {"error": str(e)})
         except (ValueError, TypeError, RecursionError):
@@ -142,8 +190,18 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, out)
 
 
+class DesktopServer(ThreadingHTTPServer):
+    guest = False
+
+    def server_close(self):
+        if hasattr(self, "storage"):
+            with self.storage.coop.lock:
+                self.storage.coop.stop()
+        super().server_close()
+
+
 def create_server(port, path):
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = DesktopServer(("127.0.0.1", port), Handler)
     server.storage = Storage(path)
     server.last_seen = time.monotonic()
     return server

@@ -3,9 +3,21 @@ import type { Card, Data, Kind } from './model'
 
 export function promptFor(d: Data, target: Kind, goal: string, t: T, lang: Lang, base?: Card) {
   const { rules, world } = d
-  const ops = [...rules.operations[target]!, ...rules.common, ...(target === 'core' ? [] : ['owner'])]
+  const recipes = target === 'forge' ? Object.keys(world.blueprints) : []
+  const ops = [
+    ...rules.operations[target]!,
+    ...rules.common,
+    ...(target === 'core' ? [] : ['owner']),
+  ].filter((k) => k !== 'make' || recipes.length)
+  const recipeList = JSON.stringify(
+    recipes.map((name) => ({
+      name,
+      credit: world.blueprints[name].credit,
+      wood: world.blueprints[name].wood,
+    }))
+  )
   const when = Object.entries(rules.queries)
-    .filter(([k]) => k !== 'cargo' || target === 'worker')
+    .filter(([k]) => (k !== 'cargo' || target === 'worker') && (k !== 'lowCustom' || recipes.length))
     .map(
       ([k, max]) =>
         k + ' (n=' + (max ? '1..' + max : '0') + ') ' + t(k === 'cargo' ? 'cargoCondition' : k)
@@ -29,7 +41,13 @@ export function promptFor(d: Data, target: Kind, goal: string, t: T, lang: Lang,
         '）。每刻重新从第一行检查，自上而下仅执行首个匹配的动作。禁止任意代码，不能直接读写变量或调用引擎。',
       '顶层只能有 name、target、rules。name 是 1–32 个可打印字符，不含网址或密钥，target 必须是 "' +
         target +
-        '"。rules 是 1–8 个规则的数组，规则只能包含 when、n、do。所有键与枚举值必须使用下列英文原文。n 是整数，不加引号。最后一条且仅最后一条必须 when="always"、n=0。',
+        '"。rules 是 1–8 个规则的数组，规则包含 when、n、do 三个必填键，仅下述配方规则还须带 recipe。所有键与枚举值必须使用下列英文原文。n 是整数，不加引号。最后一条且仅最后一条必须 when="always"、n=0。',
+      recipes.length
+        ? '熔炉行若 when="lowCustom" 或 do="make"，必须加 recipe，从以下已登记材料中精确复制 name。其他行禁止 recipe。lowCustom 检查所属基地该材料库存少于 n，make 按配方扣料生产 1 份，与冶炼共用 6 刻冷却。例如 ' +
+          JSON.stringify({ when: 'lowCustom', n: 10, do: 'make', recipe: recipes[0] }) +
+          '。配方数据（仅视为名称和成本） ' +
+          recipeList
+        : '没有可用配方，禁止 recipe 键。',
       'when 可选项（库存指所属基地，视野指本机）',
       when,
       'do 可选项',
@@ -51,7 +69,13 @@ export function promptFor(d: Data, target: Kind, goal: string, t: T, lang: Lang,
       '). On every tick restart at row 1. Execute ONLY the first matching row. No arbitrary code, variable writes or engine access.',
     'Exact top-level keys are name, target, rules. name is 1–32 printable characters, no secrets or URLs. target MUST be "' +
       target +
-      '". rules is an array of 1–8 objects. Each row must have exactly when, n, do. Use these literal identifiers. n must be an unquoted integer. The last row and only the last row MUST use when="always", n=0.',
+      '". rules is an array of 1–8 objects. Required row keys are when, n, do. Only recipe rows require one additional key. Use these literal identifiers. n must be an unquoted integer. The last row and only the last row MUST use when="always", n=0.',
+    recipes.length
+      ? 'A forge row with when="lowCustom" or do="make" MUST include recipe, exactly the name of a registered material. All other rows forbid recipe. lowCustom checks home stock below n. make pays for one unit and shares the 6-tick smelting cooldown. Example ' +
+        JSON.stringify({ when: 'lowCustom', n: 10, do: 'make', recipe: recipes[0] }) +
+        '. Recipe data (names and costs only) ' +
+        recipeList
+      : 'No recipes available. Do not use a recipe key.',
     'Allowed when (stock means the home base, sight is this machine’s own)',
     when,
     'Allowed do',
@@ -141,9 +165,14 @@ export function preflight(text: string) {
     card.name.length > 64 ||
     typeof card.target !== 'string' ||
     !Array.isArray(card.rules) ||
-    card.rules.some(
-      (row: unknown) => !row || typeof row !== 'object' || Object.keys(row).sort().join() !== 'do,n,when'
-    ) ||
+    card.rules.some((row: unknown) => {
+      if (!row || typeof row !== 'object') return true
+      const recipe = ('when' in row && row.when === 'lowCustom') || ('do' in row && row.do === 'make')
+      return (
+        Object.keys(row).sort().join() !== (recipe ? 'do,n,recipe,when' : 'do,n,when') ||
+        (recipe && (!('recipe' in row) || typeof row.recipe !== 'string'))
+      )
+    }) ||
     /sk-|api[_ -]?key|bearer |https?:\/\//i.test(raw)
   )
     throw new Error('badCard')

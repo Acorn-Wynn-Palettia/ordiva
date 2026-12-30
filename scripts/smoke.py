@@ -80,7 +80,13 @@ def run():
                 raise SystemExit("Use --browser quick or --browser full to run the web edition")
             from browser_test import run as browser_test
 
-            browser_test(webpage.as_uri(), ROOT / "out" / "browser", args.browser == "full", True)
+            browser_test(
+                webpage.as_uri(),
+                ROOT / "out" / "browser",
+                args.browser == "full",
+                True,
+                desktop=False,
+            )
             return
         exe = directory / ("Ordiva.exe" if sys.platform == "win32" else "Ordiva")
         with launcher(exe, base / "save") as url:
@@ -102,7 +108,9 @@ def run():
             from browser_test import run as browser_test
 
             with launcher(exe, base / "play") as url:
-                browser_test(url, ROOT / "out" / "browser", args.browser == "full", True)
+                browser_test(
+                    url, ROOT / "out" / "browser", args.browser == "full", True, desktop=True
+                )
 
 
 if __name__ == "__main__":

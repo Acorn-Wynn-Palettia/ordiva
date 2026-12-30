@@ -11,10 +11,11 @@ import shutil
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from feedback_test import coop, exercise
 from playwright.sync_api import expect, sync_playwright
 
 
-def run(url, out, full, headless):
+def run(url, out, full, headless, *, desktop=None):
     out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pl:
         chromium = os.getenv("CHROMIUM") or shutil.which("chromium")
@@ -211,6 +212,13 @@ def run(url, out, full, headless):
             expect(loc(".cardList")).to_contain_text("Island route")
             click("Close")
             record("PASS new unconfigured world, map and shared cards")
+            if desktop is None:
+                # The standalone build can also be served via HTTP during testing.
+                click("Worlds & saves")
+                desktop = bool(p.get_by_role("button", name="LAN co-op").count())
+                click("Close")
+            if desktop:
+                coop(p, browser)
             click("Worlds & saves")
             loc(".saveRow").nth(2).get_by_role("button", name="New world").click()
             click("Start a new world")
@@ -232,6 +240,9 @@ def run(url, out, full, headless):
             click("English")
             click("Close")
             record("PASS 8 skips and live language switch")
+            p.set_viewport_size({"width": 1440, "height": 900})
+            p.wait_for_timeout(320)
+            exercise(p, out, 3)
         browser.close()
         assert requests <= {urlsplit(url).hostname, None}, requests
         assert not errors, errors

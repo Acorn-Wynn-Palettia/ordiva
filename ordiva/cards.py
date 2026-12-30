@@ -59,13 +59,14 @@ QUERIES = {
     "surplus": 9999,
     "lowTimber": 999,
     "lowAlloy": 999,
+    "lowCustom": 999,
     "damaged": 0,
 }
 OPS = {
     "worker": ["mine", "fell", "home"],
     "guard": ["hunt", "defend", "home"],
     "tower": ["fire"],
-    "forge": ["smelt"],
+    "forge": ["smelt", "make"],
     "core": ["mend"],
 }
 COMMON = ["wait", "local1", "local2"]
@@ -80,7 +81,15 @@ def validate(card: Any):
     rows = card["rules"]
     check(isinstance(rows, list) and 1 <= len(rows) <= 8, "badCard")
     for i, row in enumerate(rows):
-        check(isinstance(row, dict) and row.keys() == {"when", "n", "do"}, "badCard")
+        check(isinstance(row, dict), "badCard")
+        uses_recipe = row.get("when") == "lowCustom" or row.get("do") == "make"
+        fields = {"when", "n", "do"}
+        if uses_recipe:
+            fields.add("recipe")
+        check(row.keys() == fields, "badCard")
+        if uses_recipe:
+            check(role == "forge", "wrongKind")
+            label(row["recipe"], 16)
         when = row["when"]
         check(isinstance(when, str) and when in QUERIES, "badCard")
         hi = QUERIES[when]
@@ -91,6 +100,15 @@ def validate(card: Any):
         check(row["do"] in allowed, "capability")
     check(rows[-1]["when"] == "always", "fallback")
     return card
+
+
+def check_recipes(card, blueprints):
+    # The library is shared across worlds. A formula must exist in this world
+    # before registration or installation, even if the card came from another save.
+    check(
+        all("recipe" not in row or row["recipe"] in blueprints for row in card["rules"]),
+        "missingRecipe",
+    )
 
 
 def _make(target, *rows):
@@ -138,12 +156,12 @@ def decide(actor, owner, library, query, provider=None, port=0, trace=()):
     card = library[key]
     check(card["target"] == actor["kind"], "wrongKind")
     for rule in card["rules"]:
-        if query(rule["when"], rule["n"]):
+        if query(rule["when"], rule["n"], rule.get("recipe")):
             op = rule["do"]
             if op.startswith("local") or op == "owner":
                 target = owner if op == "owner" else provider
                 index = 1 if op == "owner" else int(op[-1])
                 return decide(actor, owner, library, query, target, index, (*trace, frame))
             check(op == "wait" or op in OPS[actor["kind"]], "capability")
-            return op, [*trace, frame]
+            return rule, [*trace, frame]
     raise Invalid("fallback")

@@ -2,7 +2,9 @@
 
 在一座会自行运转的浮岛上，给机器装上你设计的决策卡。让采运机把晶币和木材运回基地，把木材炼成合金，最后点亮信标，守住从岛边登陆的袭击者。
 
-**[下载 Python + React 试玩版](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/tag/llm/gpt-py-react-v0.1.0-alpha.1)** · [玩法与启动指南](docs/PLAY.md) · [构建](docs/BUILD.md) · [实测范围](docs/ACCEPTANCE.md)
+**[下载已发布的 alpha.1](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/tag/llm/gpt-py-react-v0.1.0-alpha.1)** · [玩法与启动指南](docs/PLAY.md) · [构建](docs/BUILD.md) · [实测范围](docs/ACCEPTANCE.md)
+
+**本分支的新功能**请从 [GitHub Actions 开发构建](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/workflows/ci.yml?query=branch%3Allm%2Fgpt-py-react) 选择通过检查的提交，在运行页底部按平台下载制品。上方 alpha.1 是较早的试玩包。
 
 ![Ordiva 中文实机画面，晨光岛的第一节教学](docs/images/first-light.jpg)
 
@@ -15,7 +17,9 @@
 3. 试着发明一种材料，或跳过该步骤。建好信标后倒计时开始，守住三波即可通关。
 4. 点击机器查看行动金与卡片。把「均衡采运」装到基地 1 号端口，给采运机装上「请示基地」，即可让多台机器共享同一个规则入口。
 
-左上可切换四个本地存档。晨光岛提供预装卡，拓荒群岛和自由建造要自行配卡。拓荒可跨房间移动和建立第二座基地。此分支为单人试玩版，存档与其他分支不互通。
+晨光岛提供预装卡，拓荒群岛和自由建造要自行配卡。可从世界地图定位单位、派巡卫机前往旗标，在旗标上直接建立基地。机器能从所属基地补充行动金，行动金用尽时可慢速拖回。材料实验室登记配方后，用「自动生产」编辑并装载熔炉卡，按目标库存补货。
+
+左上「世界与存档」提供四个存档槽，可下载 JSON 备份，在同分支的桌面和网页端间迁移。桌面端可在可信局域网中邀请一位队友协作，访客用浏览器加入，房主管理时间与存档。独立 HTML 只支持单人。
 
 ## 在源码目录运行
 
@@ -37,4 +41,4 @@ python launcher.py
 
 ## English
 
-**Ordiva** is a solo automation and defense game. Build a supply chain, combine visible decision cards, explore the neighboring islands and defend the beacon. No model service is needed. Extract the playtest, start the launcher or open the portable HTML, then press **Begin**. See the [English quick start](docs/PLAY.md#english-quick-start).
+**Ordiva** is an automation and defense game for solo play or two-player LAN co-op on desktop. The standalone HTML edition runs solo. Build a supply chain, combine visible decision cards, explore the neighboring islands and defend the beacon. No model service is needed. Extract the playtest, start the launcher or open the portable HTML, then press **Begin**. See the [English quick start](docs/PLAY.md#english-quick-start).

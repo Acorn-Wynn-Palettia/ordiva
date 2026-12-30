@@ -38,6 +38,8 @@ import { Help, Inspector, Lab, LayersDialog, Log, Outcome, Settings, WorldMap, W
 import { Icon, Tool, Context, Cost, cardName, useUI } from './ui'
 import { translator, type Lang } from './i18n'
 import {
+  available,
+  movable,
   keyOf,
   roomName,
   roomOf,
@@ -52,7 +54,8 @@ import {
   type Room,
   type Unit,
 } from './model'
-import { keepAlive, play, standalone } from './transport'
+import { keepAlive, play, standalone, sync } from './transport'
+import { Join } from './Coop'
 import { sound, unlock } from './audio'
 import './style.css'
 
@@ -96,7 +99,9 @@ function App() {
     [hover, setHover] = useState<Point>()
   const [build, setBuild] = useState<Build & { tool: ToolName }>(),
     [order, setOrder] = useState<string>()
-  const [cardTarget, setCardTarget] = useState<{ id?: string; port: number }>({ port: 0 })
+  const [cardTarget, setCardTarget] = useState<{ id?: string; port: number; recipe?: string }>({
+    port: 0,
+  })
   const [zoom, zoomTo] = useState(1),
     [reset, resetCam] = useState(0)
   const [toast, setToast] = useState<{ text: string; error: boolean }>()
@@ -113,7 +118,8 @@ function App() {
     r = g?.rooms[roomId] || g?.rooms['0,0']
   const palette = g?.mode === 'tutorial' ? tools : freeTools
   const finished = g?.state === 'lost' || g?.state === 'won'
-  const running = playing && !modal && !finished
+  const guest = !!d?.lan?.guest
+  const running = !guest && playing && !modal && !finished
   const soundOn = useRef(sfx)
   soundOn.current = sfx
   const langNow = useRef(lang)
@@ -122,8 +128,13 @@ function App() {
     (cmd: Command): Promise<Data | undefined> => {
       const task = queue.current.then(async () => {
         try {
-          let data = await play({ ...cmd, rev: revision.current })
-          if ((cmd.op === 'read' || cmd.op === 'switch') && data.away) {
+          let data =
+            cmd.op === 'sync'
+              ? await sync(revision.current, !!cmd.joined)
+              : await play({ ...cmd, rev: revision.current })
+          if (!data) return
+          if (cmd.op === 'export') return data
+          if ((cmd.op === 'read' || cmd.op === 'switch') && data.away && !data.lan?.active) {
             data = await play({ op: 'wake', rev: data.rev })
             if (data.result) notify(translator(langNow.current)('caught', data.result))
           }
@@ -133,6 +144,8 @@ function App() {
             setPlaying(false)
             setModal('outcome')
             if (soundOn.current) sound(data.world.state === 'won' ? 'win' : 'fail')
+          } else if (cmd.op === 'sync') {
+            setModal((current) => (current === 'outcome' ? undefined : current))
           } else if (soundOn.current) {
             const fx = data.world.effects.map((e) => e.type)
             if (cmd.op === 'build') sound('build')
@@ -156,9 +169,10 @@ function App() {
               setData(latest)
             }
           }
-          if (cmd.op === 'read' || key === 'disconnected' || key === 'saveError') {
+          if (cmd.op === 'read' || key === 'invite' || key === 'disconnected' || key === 'saveError') {
             setPlaying(false)
-            setFailure(key)
+            setFailure(key === 'disconnected' && cmd.op === 'sync' ? 'lanGone' : key)
+            if (key === 'invite') return
           }
           if (soundOn.current) sound('fail')
           notify(translator(langNow.current)(key), true)
@@ -174,6 +188,17 @@ function App() {
     void send({ op: 'read' })
     return keepAlive()
   }, [send])
+  useEffect(() => {
+    if (!d?.lan?.active || failure) return
+    let busy = false
+    const id = window.setInterval(async () => {
+      if (busy || document.hidden) return
+      busy = true
+      await send({ op: 'sync', joined: d.lan?.joined })
+      busy = false
+    }, 450)
+    return () => window.clearInterval(id)
+  }, [d?.lan?.active, d?.lan?.joined, failure, send])
   useEffect(() => {
     document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'
     put('lang', lang)
@@ -243,13 +268,33 @@ function App() {
   function go(r: Room) {
     focusRoom(r.id)
     center()
-    if (!order) cancel()
+    const pinned = typeof selected === 'string' && d?.world.units[selected]
+    if (!order && !(pinned && pinned.side === 'me' && movable(pinned))) cancel()
     close()
   }
-  async function start(slot: number, mode?: Mode, seed?: number) {
+  function locate(u: Unit) {
+    cancel()
+    pick(u.id)
+    focusRoom(roomOf(u))
+    center()
+    close()
+  }
+  async function dispatch(u: Unit, r: Room) {
+    const response = await send({ op: 'order', action: 'move', id: u.id, x: r.x, y: r.y })
+    if (response) {
+      locate(u)
+      focusRoom(r.id)
+      notify(t('commanded'))
+    }
+  }
+  async function start(slot: number, mode?: Mode, seed?: number, text?: string, overwrite = false) {
     setPlaying(false)
     const data = await send(
-      mode ? { op: 'new', mode, seed, slot, overwrite: true } : { op: 'switch', slot }
+      text !== undefined
+        ? { op: 'restore', slot, text, overwrite }
+        : mode
+          ? { op: 'new', mode, seed, slot, overwrite }
+          : { op: 'switch', slot }
     )
     if (data) {
       cancel()
@@ -260,8 +305,8 @@ function App() {
       if (data.world.state === 'playing' || data.world.state === 'endless') close()
     }
   }
-  function openCards(unit?: Unit, port = 0) {
-    setCardTarget({ id: unit?.id, port })
+  function openCards(unit?: Unit, port = 0, recipe?: string) {
+    setCardTarget({ id: unit?.id, port, recipe })
     open('cards')
   }
   function buildWith(tool: ToolName) {
@@ -275,6 +320,7 @@ function App() {
     if (sfx) sound('pick')
   }
   function toggleClock() {
+    if (guest) return
     if (finished) {
       open('outcome')
       return
@@ -297,8 +343,22 @@ function App() {
         e.preventDefault()
         toggleClock()
       }
-      if (e.code === 'Period' && !running && !finished) void send({ op: 'tick' })
+      if (!guest && e.code === 'Period' && !running && !finished) void send({ op: 'tick' })
       if (e.key === 'Escape') cancel()
+      if (r && g && g.mode !== 'tutorial' && e.key.startsWith('Arrow')) {
+        const step: Record<string, Point> = {
+          ArrowRight: { x: 15, y: 0 },
+          ArrowLeft: { x: -15, y: 0 },
+          ArrowUp: { x: 0, y: -15 },
+          ArrowDown: { x: 0, y: 15 },
+        }
+        const offset = step[e.key]
+        if (offset) {
+          e.preventDefault()
+          const neighbor = g.rooms[roomOf({ x: r.cx + offset.x, y: r.cy + offset.y })]
+          if (neighbor) go(neighbor)
+        }
+      }
       if (/^[1-7]$/.test(e.key) && palette[Number(e.key) - 1]) buildWith(palette[Number(e.key) - 1])
       if (e.key === '?' || e.key === 'h') open('help')
       if (e.key === 'm') open('map')
@@ -310,6 +370,18 @@ function App() {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   })
+  if (failure === 'invite')
+    return (
+      <Join
+        t={t}
+        lang={lang}
+        language={setLang}
+        ready={() => {
+          setFailure('')
+          void send({ op: 'read' })
+        }}
+      />
+    )
   if (!d || !g || !r || failure)
     return (
       <div className="loading">
@@ -364,6 +436,7 @@ function App() {
           }
       if (await send(cmd)) {
         cancel()
+        if (movable(orderer)) pick(orderer.id)
         notify(t('commanded'))
       }
       return
@@ -408,10 +481,19 @@ function App() {
     help: <Help />,
     worlds: <Worlds start={start} />,
     log: <Log jump={jump} />,
-    lab: <Lab room={room} />,
-    map: <WorldMap room={room} go={go} />,
+    lab: <Lab room={room} automate={(forge, recipe) => openCards(forge, 0, recipe)} />,
+    map: (
+      <WorldMap
+        room={room}
+        go={go}
+        locate={locate}
+        dispatch={dispatch}
+        active={orderer || unit}
+        ordering={!!orderer}
+      />
+    ),
     layers: <LayersDialog layer={layer} setLayer={setLayer} />,
-    cards: <CardsDialog unit={cardUnit} port={cardTarget.port} />,
+    cards: <CardsDialog unit={cardUnit} port={cardTarget.port} recipe={cardTarget.recipe} />,
     outcome: <Outcome reset={() => open('worlds')} />,
     settings: (
       <Settings
@@ -457,7 +539,7 @@ function App() {
           <button className="surface identity" onClick={() => open('worlds')} aria-label={t('worlds')}>
             <img src="./isle.svg" alt="" />
             <span className="brand">Ordiva</span>
-            <span className="worldName">{t(g.mode)}</span>
+            <span className="worldName">{t(guest ? 'guest' : d.lan?.active ? 'coop' : g.mode)}</span>
             <ChevronDown size={17} strokeWidth={3} />
           </button>
           <div className="surface stock">
@@ -480,27 +562,33 @@ function App() {
             )}
           </div>
           <div className="surface clock">
-            <button className="run" aria-label={playLabel} title={playLabel} onClick={toggleClock}>
-              {playing ? (
-                <Pause size={20} fill="currentColor" />
-              ) : (
-                <Play size={20} fill="currentColor" />
-              )}
-            </button>
-            <Tool
-              className="step plain"
-              icon={StepForward}
-              label={t('step')}
-              disabled={playing || finished}
-              onClick={() => send({ op: 'tick' })}
-            />
-            <button
-              className="speed"
-              aria-label={t('speed')}
-              onClick={() => setSpeed(speed === 8 ? 1 : speed * 2)}
-            >
-              {speed}×
-            </button>
+            {guest ? (
+              <b className="guestBadge">{t('guest')}</b>
+            ) : (
+              <>
+                <button className="run" aria-label={playLabel} title={playLabel} onClick={toggleClock}>
+                  {playing ? (
+                    <Pause size={20} fill="currentColor" />
+                  ) : (
+                    <Play size={20} fill="currentColor" />
+                  )}
+                </button>
+                <Tool
+                  className="step plain"
+                  icon={StepForward}
+                  label={t('step')}
+                  disabled={playing || finished}
+                  onClick={() => send({ op: 'tick' })}
+                />
+                <button
+                  className="speed"
+                  aria-label={t('speed')}
+                  onClick={() => setSpeed(speed === 8 ? 1 : speed * 2)}
+                >
+                  {speed}×
+                </button>
+              </>
+            )}
             <div className="time">
               <Clock3 size={16} />
               <b>{t('tick', g.tick)}</b>
@@ -596,6 +684,9 @@ function App() {
             cell={cell!}
             u={unit}
             exit={cancel}
+            viewed={r.id}
+            locate={locate}
+            overview={() => open('map')}
             order={() => setOrder(unit!.id)}
             cards={openCards}
           />
@@ -622,7 +713,7 @@ function App() {
                 >
                   <option value="">{t('noCard')}</option>
                   {Object.entries(g.library)
-                    .filter(([, c]) => c.target === build.kind)
+                    .filter(([, c]) => c.target === build.kind && available(c, g))
                     .map(([k]) => (
                       <option value={k} key={k}>
                         {cardName(k, data, t)}
@@ -635,7 +726,14 @@ function App() {
         )}
         {orderer && (
           <aside className="surface placement row">
-            <MousePointerClick size={19} />
+            {g.mode !== 'tutorial' && movable(orderer) ? (
+              <button className="soft" onClick={() => open('map')}>
+                <Map size={17} />
+                {roomName(r)}
+              </button>
+            ) : (
+              <MousePointerClick size={19} />
+            )}
             <b>{t(orderer.kind === 'worker' ? 'orderHint' : 'orderGuard')}</b>
             <Tool className="circle" label={t('cancel')} icon={X} onClick={cancel} />
           </aside>
@@ -695,7 +793,7 @@ function Mission({
 }) {
   const {
     t,
-    d: { world: g, rules },
+    d: { world: g, rules, lan },
     send,
   } = useUI()
   const [collapsed, set] = useState(false)
@@ -767,6 +865,8 @@ function Mission({
               <button className="primary" onClick={() => open('outcome')}>
                 {t('endName')}
               </button>
+            ) : lan?.guest ? (
+              <span className="meta">{t('guestInfo')}</span>
             ) : free ? (
               <button className="soft" disabled={danger} onClick={() => send({ op: 'wave' })}>
                 <ShieldAlert size={17} />

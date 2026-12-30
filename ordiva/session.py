@@ -4,6 +4,7 @@ import json
 import time
 
 from . import VERSION
+from .backup import export_save, restore_save
 from .cards import PRESETS, check, integer
 from .game import RULES, Game
 from .world import BLUEPRINTS, HALF, MODES, dist, fresh, pos
@@ -86,12 +87,22 @@ def request(book, cmd, now=None):
     check(type(cmd.get("rev")) is int and cmd["rev"] == book["rev"], "stale")
     op = cmd.get("op")
     result = None
-    if op in ("new", "switch"):
+    if op in ("new", "switch", "export", "restore"):
         target = cmd.get("slot")
         check(integer(target, 0, SLOTS - 1))
         key = str(target)
-        if op == "new":
+        if op == "export":
+            check(key in book["saves"], "missing")
+            return state(book, export_save(book, key))
+        if op in ("new", "restore"):
             check(key not in book["saves"] or cmd.get("overwrite") is True, "confirm")
+        if op == "restore":
+            g, cards, away = restore_save(cmd.get("text"), book["cards"])
+            book["saves"][key] = g
+            book["cards"] = cards
+            book["away"][key] = away
+            book["savedAt"][key] = now
+        elif op == "new":
             check(cmd.get("mode") in MODES)
             game = fresh(cmd["mode"], cmd.get("seed"), book["cards"])
             Game(game).observe()
@@ -132,7 +143,10 @@ def apply(serialized, payload, now=None):
         cmd = json.loads(payload)
         result = request(book, cmd, now)
         return json.dumps(
-            {"data": result, "next": book if cmd.get("op") != "read" or not serialized else None},
+            {
+                "data": result,
+                "next": book if cmd.get("op") not in ("read", "export") or not serialized else None,
+            },
             ensure_ascii=False,
             separators=(",", ":"),
         )

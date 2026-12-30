@@ -9,6 +9,7 @@ from .cards import (
     QUERIES,
     Invalid,
     check,
+    check_recipes,
     decide,
     integer,
     label,
@@ -80,6 +81,7 @@ class Game:
         self.at = {pos(u): u for u in self.units.values()}
         self.radius = g["radius"]
         self.blocks = set(self.at) | set(self.tiles)
+        self.fixed = set(self.tiles) | {p for p, u in self.at.items() if u["kind"] not in MOBILE}
         self.seen = set(g["seen"])
 
     def event(self, code, n=0, origin=None):
@@ -130,12 +132,15 @@ class Game:
         u = add_unit(self.g, kind, *p, home, key, side)
         self.at[p] = u
         self.blocks.add(p)
+        if kind not in MOBILE:
+            self.fixed.add(p)
         return u
 
     def remove(self, u):
         del self.units[u["id"]]
         del self.at[pos(u)]
         self.blocks.remove(pos(u))
+        self.fixed.discard(pos(u))
         if u["kind"] == "core":
             room = self.g["rooms"][u["home"]]
             room.update(core=None, credit=0, wood=0, alloy=0, custom={})
@@ -146,6 +151,7 @@ class Game:
     def card(self, key, kind):
         check(type(key) is str and key in self.g["library"], "badCard")
         check(self.g["library"][key]["target"] == kind, "wrongKind")
+        check_recipes(self.g["library"][key], self.g["blueprints"])
         check(self.g["chips"] >= FEE, "needChip")
 
     def build(self, cmd):
@@ -209,6 +215,7 @@ class Game:
 
     def register(self, cmd):
         card = parse(cmd["text"]) if "text" in cmd else validate(cmd.get("card"))
+        check_recipes(card, self.g["blueprints"])
         for key, current in self.g["library"].items():
             if card == current:
                 return key
@@ -332,6 +339,11 @@ class Game:
             elif op == "mode":
                 check(cmd.get("mode") in ("static", "main") and u["cards"][0], "emptyPort")
                 u.update(mode=cmd["mode"], order=None, path=[], status="ready")
+            elif op == "supply":
+                check(u["kind"] in ("worker", "guard"), "wrongKind")
+                check(u["fuel"] < FULL, "full")
+                check(room["credit"] > 0, "needCredit")
+                return self.refuel(u, room)
             elif op == "repair":
                 self.repair(u, room)
             elif op == "scrap":
@@ -369,7 +381,7 @@ class Game:
         p = self.coords(cmd)
         if action == "move":
             check(p not in self.blocks, "occupied")
-            path = self.path(u, {p})
+            goals = {p}
         else:
             check(u["kind"] == "worker" and action in ("mine", "fell"), "capability")
             check(
@@ -378,34 +390,51 @@ class Game:
                 "badTarget",
             )
             check(self.radius == HALF or f"{p[0]},{p[1]}" in self.seen, "fog")
-            path = self.path(u, set(neighbors(p)))
-        check(path is not None, "noPath")
-        back = self.return_path(u, path[-1] if path else pos(u), room)
-        check(
-            back is not None
-            and len(path) + len(back) + (3 if action != "move" else 1) <= u["fuel"],
-            "reserve",
-        )
+            goals = set(neighbors(p))
+        path, _ = self.journey(u, goals, room, 1 if action == "move" else 3)
         u.update(order={"action": action, "x": p[0], "y": p[1]}, path=path, status=action)
 
     def expand(self, cmd):
-        # A surveyor must first cross the border and reach the T3 site.
         room = self.g["rooms"].get(cmd.get("room")) if type(cmd.get("room")) is str else None
-        check(room and room["core"] is None and pos(room) not in self.blocks, "occupied")
-        surveyor = next(
-            (
-                u
-                for u in self.units.values()
-                if u["kind"] == "guard" and u["side"] == "me" and dist(pos(u), pos(room)) <= 2
+        check(room and room["core"] is None, "occupied")
+        site = pos(room)
+        occupant = self.at.get(site)
+        check(
+            site not in self.tiles
+            and (
+                not occupant
+                or (occupant["side"] == "me" and occupant["kind"] in ("guard", "worker"))
             ),
-            None,
+            "occupied",
         )
-        check(surveyor is not None, "survey")
+        guards = [
+            u
+            for u in self.units.values()
+            if u["kind"] == "guard"
+            and u["side"] == "me"
+            and dist(pos(u), site) <= 2
+            and (cmd.get("id") is None or u["id"] == cmd["id"])
+        ]
+        check(guards, "survey")
+        surveyor = min(guards, key=lambda u: dist(pos(u), site))
         source = self.room(surveyor["home"])
+        if occupant:
+            # The charter includes clearing this one site, never another building.
+            landing = next(
+                (
+                    cell
+                    for cell in neighbors(site)
+                    if inside(cell, self.radius) and cell not in self.blocks
+                ),
+                None,
+            )
+            check(landing is not None, "siteBlocked")
+        check(len(self.units) < 130, "limit")
         pay(self.g, source, PRICES["expand"])
-        # Founder becomes the local guard. The charter transfers its seed
-        # capital once (125 -> 80) and only after the survey succeeds.
-        u = self.add("core", pos(room), room["id"])
+        if occupant:
+            self.relocate(occupant, landing)
+            occupant.update(path=[], status="ready")
+        u = self.add("core", site, room["id"])
         room.update(core=u["id"], credit=80)
         self.g["stats"]["spent"] -= 80
         surveyor.update(home=room["id"], order=None, path=[], mode="static", status="ready")
@@ -418,35 +447,58 @@ class Game:
     def return_path(self, u, start, room):
         return route(start, set(neighbors(pos(room))), self.blocks - {pos(u)}, self.radius)
 
-    def move(self, u, path, status):
-        check(path, "noPath")
-        dest = path[0]
-        check(
-            inside(dest, self.radius) and dist(pos(u), dest) == 1 and dest not in self.blocks,
-            "occupied",
-        )
-        if u["side"] == "me":
-            check(u["fuel"] > 0, "reserve")
-            u["fuel"] -= 1
-            self.g["stats"]["spent"] += 1
+    def journey(self, u, goals, room, fees):
+        """Try a live path, then see whether traffic alone prevents the trip."""
+        back = None
+        for blocks in (self.blocks, self.fixed):
+            path = route(pos(u), goals, blocks, self.radius)
+            if path is None:
+                continue
+            end = path[-1] if path else pos(u)
+            back = route(end, set(neighbors(pos(room))), self.fixed, self.radius)
+            if back is None:
+                continue
+            cost = len(path) + len(back) + fees
+            if cost <= u["fuel"]:
+                # An otherwise affordable route may require waiting one tick.
+                return path, cost
+        raise Invalid("noPath" if path is None or back is None else "reserve")
+
+    def relocate(self, u, dest):
         old = pos(u)
         self.blocks.remove(old)
         del self.at[old]
         self.at[dest] = u
         self.blocks.add(dest)
-        u.update(x=dest[0], y=dest[1], path=path[1:], status=status)
+        u.update(x=dest[0], y=dest[1])
+
+    def move(self, u, path, status):
+        check(path, "noPath")
+        dest = path[0]
+        check(inside(dest, self.radius) and dist(pos(u), dest) == 1, "outside")
+        check(dest not in self.fixed, "noPath")
+        check(dest not in self.blocks, "trafficWait")
+        if u["side"] == "me":
+            check(u["fuel"] > 0, "reserve")
+            u["fuel"] -= 1
+            self.g["stats"]["spent"] += 1
+        self.relocate(u, dest)
+        u.update(path=path[1:], status=status)
 
     def dock(self, u, room):
         check(dist(pos(u), pos(room)) == 1, "nearBase")
         name, amount = u["material"], u["cargo"]
         if amount:
-            check(u["fuel"] >= 1, "reserve")
             accepted = min(amount, (CAPACITY if name == "credit" else STOCK_LIMIT) - room[name])
             check(accepted > 0, "full")
             room[name] += accepted
             u["cargo"] -= accepted
-            u["fuel"] -= 1
-            self.g["stats"]["spent"] += 1
+            if u["fuel"]:
+                u["fuel"] -= 1
+                self.g["stats"]["spent"] += 1
+            elif room["credit"]:
+                # An empty wallet can still unload, including the first credit shipment.
+                pay(self.g, room, {"credit": 1})
             self.g["stats"]["income" if name == "credit" else "timber"] += accepted
             self.fx(name, room, accepted)
             if not u["cargo"]:
@@ -457,19 +509,34 @@ class Game:
             u["order"] = None
 
     def refuel(self, u, room):
-        if dist(pos(u), pos(room)) == 1:
-            n = min(FULL - u["fuel"], room["credit"])
-            room["credit"] -= n
-            u["fuel"] += n
+        n = min(FULL - u["fuel"], room["credit"])
+        room["credit"] -= n
+        u["fuel"] += n
+        return n
 
     def home(self, u, room):
         path = self.return_path(u, pos(u), room)
-        check(path is not None, "noPath")
-        if path:
-            check(len(path) + int(bool(u["cargo"])) <= u["fuel"], "reserve")
+        if path is None:
+            direct = route(pos(u), set(neighbors(pos(room))), self.fixed, self.radius)
+            raise Invalid("trafficWait" if direct is not None else "noPath")
+        if not path:
+            self.dock(u, room)
+            return
+        if len(path) + int(bool(u["cargo"])) > u["fuel"]:
+            direct = route(pos(u), set(neighbors(pos(room))), self.fixed, self.radius)
+            if len(direct) + int(bool(u["cargo"])) <= u["fuel"] and self.g["tick"] % 4:
+                # Hold the short route briefly. At each rescue interval take
+                # the live detour even if it will require a tow further along.
+                raise Invalid("trafficWait")
+        if u["fuel"]:
             self.move(u, path, "home")
         else:
-            self.dock(u, room)
+            # Emergency tow only follows a legal route home. No wallet top-up,
+            # free orders or movement through other units. One step every four ticks.
+            u.update(status="towing", path=path)
+            if self.g["tick"] % 4 == 0:
+                self.relocate(u, path[0])
+                u["path"] = path[1:]
 
     def harvest(self, u, room, op, target=None):
         if u["cargo"]:
@@ -478,7 +545,10 @@ class Game:
         kind = "tree" if op == "fell" else "crystal"
         amount = WOOD if op == "fell" else MINE
         name = "wood" if op == "fell" else "credit"
-        check(room[name] < (CAPACITY if name == "credit" else STOCK_LIMIT), "full")
+        if room[name] >= (CAPACITY if name == "credit" else STOCK_LIMIT):
+            if dist(pos(u), pos(room)) > 1:
+                return self.home(u, room)
+            raise Invalid("full")
         # Remember a visible destination while walking around a blind corner.
         # Do not query the stock of an out-of-sight source to redirect the trip.
         previous = tuple(u["gather"]) if u.get("gather") else None
@@ -495,26 +565,31 @@ class Game:
             if not in_sight or tile["stock"] >= amount:
                 nodes.append(p)
         best = None
+        failure = "noPath"
         # Include collection, the route to a free unloading cell, and the
         # hand-off. Re-evaluate after every step, since traffic can change.
         for p in sorted(nodes, key=lambda cell: (cell != previous, dist(pos(u), cell))):
-            path = self.path(u, set(neighbors(p)), limit=u["fuel"])
-            if path is None:
+            try:
+                path, cost = self.journey(u, set(neighbors(p)), room, 3)
+            except Invalid as e:
+                if str(e) == "reserve" and failure != "trafficWait":
+                    failure = "reserve"
                 continue
-            back = self.return_path(u, path[-1] if path else pos(u), room)
-            if back is None:
+            if path and path[0] in self.blocks:
+                failure = "trafficWait"
                 continue
-            cost = len(path) + 2 + len(back) + 1
-            if cost <= u["fuel"] and (best is None or cost < best[0]):
+            if best is None or cost < best[0]:
                 best = cost, p, path
                 if p == previous:
                     break
         if best is None:
+            if failure == "trafficWait" and (u["fuel"] == FULL or self.g["tick"] % 4):
+                raise Invalid(failure)
             if u["fuel"] < FULL and (dist(pos(u), pos(room)) > 1 or room["credit"]):
                 self.home(u, room)
                 u["gather"] = None
                 return
-            raise Invalid("noNode" if not nodes else "reserve")
+            raise Invalid("noNode" if not nodes else failure)
         _, p, path = best
         if path:
             self.move(u, path, op)
@@ -616,7 +691,7 @@ class Game:
         reach = BLUEPRINTS[u["kind"]]["range"]
         enemy = min(enemies, key=lambda e: dist(pos(u), pos(e)), default=None)
         if u["kind"] == "guard":
-            back = self.return_path(u, pos(u), room)
+            back = route(pos(u), set(neighbors(pos(room))), self.fixed, self.radius)
             if back is not None and u["fuel"] <= len(back) + 4:
                 self.home(u, room)
                 return
@@ -640,10 +715,18 @@ class Game:
             if op == "home":
                 return self.home(u, room)
             if op == "move":
-                path = self.path(u, {pos(order)})
-                check(path, "noPath")
-                cost = self.return_path(u, path[-1], room)
-                check(cost is not None and len(path) + len(cost) + 1 <= u["fuel"], "reserve")
+                if pos(u) == pos(
+                    order
+                ):  # A new base may have cleared its site onto the destination.
+                    u.update(order=None, mode="static", path=[], status="ready")
+                    return
+                try:
+                    path, _ = self.journey(u, {pos(order)}, room, 1)
+                except Invalid as exc:
+                    if str(exc) != "reserve":
+                        raise
+                    u["order"] = {"action": "home"}
+                    return self.home(u, room)
                 self.move(u, path, "move")
                 if len(path) == 1:
                     u.update(order=None, mode="static", status="ready")
@@ -667,7 +750,9 @@ class Game:
             and v["hp"] < max_hp(v)
         ]
 
-        def query(name, n):
+        def query(name, n, recipe):
+            if name == "lowCustom":
+                return room["custom"].get(recipe, 0) < n
             return {
                 "always": True,
                 "cargo": u["cargo"] > 0,
@@ -680,7 +765,8 @@ class Game:
                 "lowAlloy": room["alloy"] < n,
             }[name]
 
-        op, trace = decide(u, owner, self.g["library"], query)
+        row, trace = decide(u, owner, self.g["library"], query)
+        op = row["do"]
         u["trace"] = trace
         if op == "home":
             self.home(u, room)
@@ -691,9 +777,9 @@ class Game:
         elif op == "mend" and damaged and not u["cool"]:
             self.repair(min(damaged, key=lambda v: v["hp"] / max_hp(v)), room)
             u.update(cool=5, status="mend")
-        elif op == "smelt" and not u["cool"]:
-            self.craft(op, room)
-            u.update(cool=6, status="smelt")
+        elif op in ("smelt", "make") and not u["cool"]:
+            self.craft(op, room, row.get("recipe"))
+            u.update(cool=6, status=op)
         elif not u["cool"]:
             u.update(status="wait", path=[])
 

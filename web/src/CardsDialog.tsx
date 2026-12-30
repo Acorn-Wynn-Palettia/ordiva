@@ -16,7 +16,7 @@ import {
 import { generate, preflight, promptFor } from './cards'
 import { hostRequest } from './transport'
 import { Icon, Modal, NumberField, Tabs, Tool, cardName, useUI } from './ui'
-import type { Card, CardRule, Kind, Unit } from './model'
+import { available, needsRecipe, type Card, type CardRule, type Kind, type Unit } from './model'
 import type { T } from './i18n'
 
 function condition(t: T, k: string) {
@@ -29,24 +29,39 @@ function RuleRows({ card }: { card: Card }) {
       {card.rules.map((r, i) => (
         <div className="row rule" key={i}>
           <span>
+            {r.when === 'lowCustom' ? r.recipe + ' · ' : ''}
             {condition(t, r.when)} {r.n || ''}
           </span>
           <ArrowRight size={15} />
-          <b>{t(r.do)}</b>
+          <b>
+            {t(r.do)} {r.do === 'make' ? r.recipe : ''}
+          </b>
         </div>
       ))}
     </div>
   )
 }
-type Props = { unit?: Unit; port: number }
-export function CardsDialog({ unit, port }: Props) {
+type Props = { unit?: Unit; port: number; recipe?: string }
+export function CardsDialog({ unit, port, recipe }: Props) {
   const { t, d, send, close, notify } = useUI()
   const restricted = unit && !(unit.kind === 'core' && port > 0)
   const [target, setTarget] = useState<Kind>(
     unit?.cards[port] ? d.world.library[unit.cards[port]]?.target : unit?.kind || 'worker'
   )
-  const [tab, setTab] = useState('library')
-  const [card, setCard] = useState<Card>()
+  const [tab, setTab] = useState(recipe ? 'editor' : 'library')
+  const [card, setCard] = useState<Card | undefined>(() =>
+    recipe
+      ? {
+          target: 'forge',
+          name: t('productionCard', recipe),
+          rules: [
+            { when: 'lowFunds', n: 100, do: 'wait' },
+            { when: 'lowCustom', n: 10, do: 'make', recipe },
+            { when: 'always', n: 0, do: 'wait' },
+          ],
+        }
+      : undefined
+  )
   const [chosen, choose] = useState<string>(unit?.cards[port] || '')
   const [json, showJson] = useState('')
   const { world: g, rules } = d
@@ -82,7 +97,7 @@ export function CardsDialog({ unit, port }: Props) {
   return (
     <Modal icon={SquareStack} title={t('deck') + (unit ? ' · ' + t('port', port) : '')} wide>
       <div className="stack">
-        <Tabs active={tab} items={['library', 'editor', 'generate']} set={setTab} />
+        {!d.lan?.guest && <Tabs active={tab} items={['library', 'editor', 'generate']} set={setTab} />}
         <div className="row wraps">
           <div className="row grow">
             <Icon name={target} size={33} />
@@ -122,10 +137,12 @@ export function CardsDialog({ unit, port }: Props) {
                   {unit?.cards[port] === k && <Check size={16} />}
                 </button>
               ))}
-              <button className="soft" onClick={() => edit()}>
-                <Plus size={17} />
-                {t('newCard')}
-              </button>
+              {!d.lan?.guest && (
+                <button className="soft" onClick={() => edit()}>
+                  <Plus size={17} />
+                  {t('newCard')}
+                </button>
+              )}
             </div>
             {selected && (
               <div className="cardView stack">
@@ -134,11 +151,14 @@ export function CardsDialog({ unit, port }: Props) {
                   <small>{t(rules.presets.includes(active) ? 'preset' : 'custom')}</small>
                 </div>
                 <RuleRows card={selected} />
+                {!available(selected, g) && <p className="danger">{t('missingRecipe')}</p>}
                 <div className="row wraps">
-                  <button className="soft" onClick={() => edit(active)}>
-                    <Pencil size={16} />
-                    {t('edit')}
-                  </button>
+                  {!d.lan?.guest && (
+                    <button className="soft" onClick={() => edit(active)}>
+                      <Pencil size={16} />
+                      {t('edit')}
+                    </button>
+                  )}
                   <button
                     className="soft"
                     onClick={() => showJson(json ? '' : JSON.stringify(selected, null, 2))}
@@ -160,7 +180,7 @@ export function CardsDialog({ unit, port }: Props) {
                   <div className="row wraps">
                     <button
                       className="primary grow"
-                      disabled={unit.cards[port] === active}
+                      disabled={unit.cards[port] === active || !available(selected, g)}
                       onClick={() => equip(active)}
                     >
                       {t('useCard')}
@@ -203,6 +223,8 @@ function Editor({
   added: (k: string) => void
 }) {
   const { t, d, send } = useUI()
+  const recipes = Object.keys(d.world.blueprints)
+  const custom = card.target === 'forge' && recipes.length > 0
   const allowed = [
     ...d.rules.operations[card.target]!,
     ...d.rules.common,
@@ -213,7 +235,15 @@ function Editor({
     update({ ...card, rules })
   }
   function change(i: number, r: Partial<CardRule>) {
-    set(rows.map((v, j) => (j === i ? { ...v, ...r } : v)))
+    set(
+      rows.map((v, j) => {
+        if (i !== j) return v
+        const next = { ...v, ...r }
+        if (needsRecipe(next)) next.recipe ??= recipes[0]
+        else delete next.recipe
+        return next
+      })
+    )
   }
   function move(i: number, n: number) {
     const a = rows.slice()
@@ -251,7 +281,8 @@ function Editor({
                 .filter(
                   (k) =>
                     (last ? k === 'always' : k !== 'always') &&
-                    (k !== 'cargo' || card.target === 'worker')
+                    (k !== 'cargo' || card.target === 'worker') &&
+                    (k !== 'lowCustom' || custom || when === 'lowCustom')
                 )
                 .map((k) => (
                   <option key={k} value={k}>
@@ -274,12 +305,31 @@ function Editor({
               aria-label={t('then')}
               onChange={(e) => change(i, { do: e.target.value })}
             >
-              {allowed.map((k) => (
-                <option key={k} value={k}>
-                  {t(k)}
-                </option>
-              ))}
+              {allowed
+                .filter((k) => k !== 'make' || custom || action === 'make')
+                .map((k) => (
+                  <option key={k} value={k}>
+                    {t(k)}
+                  </option>
+                ))}
             </select>
+            {needsRecipe(rows[i]) && (
+              <select
+                className="recipeChoice"
+                aria-label={t('formula')}
+                value={recipes.includes(rows[i].recipe || '') ? rows[i].recipe : ''}
+                onChange={(e) => change(i, { recipe: e.target.value })}
+              >
+                <option value="" disabled>
+                  {t('missingRecipe')}
+                </option>
+                {recipes.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
             {!last && (
               <div className="row tight">
                 <Tool
@@ -318,7 +368,7 @@ function Editor({
           <Plus size={16} />
           {t('addRule')}
         </button>
-        <button className="primary" onClick={save}>
+        <button className="primary" disabled={!available(card, d.world)} onClick={save}>
           <Save size={16} />
           {t('saveCard')}
         </button>

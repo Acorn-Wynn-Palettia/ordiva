@@ -308,20 +308,25 @@ export function Board(props: BoardProps) {
         }
         c.restore()
       }
-      if (layer !== 'defense' && layer !== 'vision')
-        for (const u of visible) {
-          if (u.path.length && u.side === 'me') {
-            const xy = project(u.x - room.cx, u.y - room.cy)
-            path(
-              c,
-              xy,
-              u.path.filter((a) => roomOf({ x: a[0], y: a[1] }) === room.id),
-              room,
-              t,
-              u.cargo ? '#ffe367' : '#fffbd6'
-            )
+      if (layer !== 'defense' && layer !== 'vision') {
+        const routes = actor && !visible.includes(actor) ? [...visible, actor] : visible
+        for (const u of routes) {
+          if (!u.path.length || u.side !== 'me') continue
+          // Draw only continuous segments in the current room. An order can
+          // enter and leave it more than once while avoiding blocked tiles.
+          let segment: Cell[] = []
+          const draw = () => {
+            if (segment.length > 1)
+              path(c, iso(segment[0], room), segment.slice(1), room, t, u.cargo ? '#ffe367' : '#fffbd6')
+            segment = []
           }
+          for (const step of [[u.x, u.y] as Cell, ...u.path]) {
+            if (roomOf({ x: step[0], y: step[1] }) === room.id) segment.push(step)
+            else if (segment.length) draw()
+          }
+          draw()
         }
+      }
       if (!room.core) {
         const [x, y] = project(room.x - room.cx, room.y - room.cy)
         c.save()

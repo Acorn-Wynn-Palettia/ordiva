@@ -6,7 +6,7 @@ export type Sprite = Kind | TileKind | 'logger' | 'chip' | 'alloy' | 'wood' | 't
 export type Mode = 'tutorial' | 'frontier' | 'peaceful'
 export type Status = 'playing' | 'won' | 'lost' | 'endless'
 export type Price = { credit: number; wood?: number; alloy?: number }
-export type CardRule = { when: string; n: number; do: string }
+export type CardRule = { when: string; n: number; do: string; recipe?: string }
 export type Card = { name: string; target: Kind; rules: CardRule[] }
 export type Tile = Point & { kind: TileKind; stock: number }
 export type Unit = Point & {
@@ -84,6 +84,7 @@ export type Data = {
   away: boolean
   awayMax: number
   result?: string | number
+  lan?: { active: boolean; guest?: boolean; url?: string; code?: string | null; joined?: boolean }
   host?: Host
   version: string
 }
@@ -91,6 +92,9 @@ export type Command = { op: string; [key: string]: unknown }
 export type Build = { kind: Kind; card: string | null }
 export type Layer = 'nature' | 'traffic' | 'vision' | 'defense' | 'credit' | 'wood' | 'alloy' | string
 export type Send = (cmd: Command) => Promise<Data | undefined>
+export const needsRecipe = (r: CardRule) => r.when === 'lowCustom' || r.do === 'make'
+export const available = (c: Card, g: World) =>
+  c.rules.every((r) => !needsRecipe(r) || (!!r.recipe && Object.hasOwn(g.blueprints, r.recipe)))
 export const keyOf = (p: Point) => p.x + ',' + p.y
 export const region = (x: number) => Math.floor((x + 7) / 15)
 export const roomOf = (p: Point) => region(p.x) + ',' + region(p.y)
