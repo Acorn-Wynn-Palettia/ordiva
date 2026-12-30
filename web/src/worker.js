@@ -23,6 +23,7 @@ function done(req) {
     req.onerror = () => reject(req.error)
   })
 }
+let stage = 'loader'
 async function startup() {
   const embedded = self.ordivaFiles ? memoryFiles(self.ordivaFiles) : null
   const { loadPyodide } = await import(embedded ? embedded('pyodide.mjs') : './pyodide.mjs')
@@ -32,18 +33,22 @@ async function startup() {
         createPyodideModule: (await import(embedded('pyodide.asm.mjs'))).default,
       }
     : { indexURL: new URL('./', self.location.href).href }
+  stage = 'storage'
   const dbReq = indexedDB.open('ordiva-islands', 1)
   dbReq.onupgradeneeded = () => dbReq.result.createObjectStore('session')
-  const [db, py, modules] = await Promise.all([
-    done(dbReq),
+  const db = await done(dbReq)
+  stage = 'python'
+  const [py, modules] = await Promise.all([
     loadPyodide(config),
     fetch('./source.json').then((r) => r.json()),
   ])
+  stage = 'rules'
   py.FS.mkdirTree('/home/pyodide/ordiva')
   for (const [name, source] of Object.entries(modules)) {
     py.FS.writeFile('/home/pyodide/ordiva/' + name, source)
   }
   py.runPython('from ordiva.session import apply')
+  stage = 'play'
   return { db, apply: py.globals.get('apply') }
 }
 const started = startup()
@@ -60,7 +65,12 @@ self.onmessage = async ({ data: { id, cmd } }) => {
     txn.oncomplete = () => self.postMessage({ id, result: out.data, error: out.error })
     txn.onabort = () => self.postMessage({ id, error: 'saveError' })
   } catch (e) {
-    console.error('Ordiva runtime', e.name)
+    console.error(
+      'Ordiva runtime',
+      stage,
+      e.name,
+      stage === 'play' ? '' : String(e.message).slice(0, 160)
+    )
     self.postMessage({ id, error: 'saveError' })
   }
 }

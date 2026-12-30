@@ -29,7 +29,15 @@ def run(url, out, full, headless):
         p.on("request", lambda r: requests.add(urlsplit(r.url).hostname))
         p.set_default_timeout(16000)
         p.goto(url)
-        p.wait_for_selector(".board", timeout=45000)
+        try:
+            p.wait_for_selector(".board, .loading button", timeout=45000)
+            if p.locator(".loading button").count():
+                raise AssertionError(p.locator(".loading").inner_text()[:180])
+        except Exception:
+            print("Startup diagnostics", urlsplit(url).scheme, flush=True)
+            for msg in errors[:5]:
+                print("Browser error", msg[:280], flush=True)
+            raise
         p.evaluate("document.fonts.ready")
         expect(p.locator(".time")).to_have_text("Tick 0")
         loc = p.locator

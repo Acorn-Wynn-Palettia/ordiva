@@ -17,7 +17,8 @@ function local(cmd: Command): Promise<Data> {
       if (error) pair?.reject(new Error(error))
       else pair?.resolve(result)
     }
-    worker.onerror = () => {
+    worker.onerror = (e) => {
+      console.error('Ordiva interpreter failed to load', e.message?.slice(0, 150))
       for (const { reject } of inbox.values()) reject(new Error('saveError'))
       inbox.clear()
     }
