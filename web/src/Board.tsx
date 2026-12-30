@@ -1,11 +1,13 @@
 import { useEffect, useRef } from 'react'
-import { diamond, H, ink, line, noise, oval, box, sprite, W, type Ctx } from './art'
+import { diamond, ink, line, noise, oval, box, sprite, type Ctx } from './art'
+import { framing, roomAt, unproject, windowAt } from './camera'
 import { cells, glint, glow, makeLand, project, sky } from './terrain'
 import {
   distance,
   keyOf,
   placeError,
   roomOf,
+  roomName,
   same,
   type Build,
   type Cell,
@@ -33,21 +35,12 @@ type BoardProps = {
   reduce: boolean
   onCell: (p: Point) => void
   onZoom: (n: number) => void
+  onRoom: (id: string) => void
   onHover: (p?: Point) => void
   onCancel: () => void
   label: string
 }
 
-export function framing(w: number, h: number, zoom: number) {
-  const tiny = w < 740,
-    flat = h < 570 && (w >= 740 || h < 480)
-  const top = flat ? 55 : tiny ? 215 : 85,
-    bottom = flat ? 79 : tiny ? 140 : 119
-  // Give fingers room to hit the center tiles. A pinch out reveals all edges.
-  const width = tiny && !flat ? Math.min(820, w * 1.82) : w - 80
-  const scale = Math.max(0.18, Math.min(width / 1440, (h - top - bottom) / 803, 1.7)) * zoom
-  return { s: scale, ox: w / 2, oy: top + (h - top - bottom) / 2 - scale * 35 }
-}
 const spriteCache = new Map<string, HTMLCanvasElement>()
 function paint(c: Ctx, key: Sprite, variant = 0, stock = 100) {
   const id = key + variant + ':' + (stock === 0 ? 0 : stock < 64 ? 1 : 2)
@@ -65,12 +58,9 @@ function paint(c: Ctx, key: Sprite, variant = 0, stock = 100) {
   c.drawImage(bitmap, -60, -92, 120, 120)
 }
 
-function iso(cell: Cell, room: Room) {
-  return project(cell[0] - room.cx, cell[1] - room.cy)
-}
-function path(c: Ctx, xy: number[], steps: Cell[], r: Room, t: number, color: string) {
+function path(c: Ctx, steps: Cell[], t: number, color: string) {
   if (!steps.length) return
-  const pts = [xy, ...steps.map((p) => iso(p, r))]
+  const pts = steps.map(([x, y]) => project(x, y))
   const coords = pts.flat()
   line(c, '#30585070', 6, ...coords)
   c.save()
@@ -111,12 +101,15 @@ export function Board(props: BoardProps) {
     let w = 0,
       h = 0,
       dpr = 1,
-      dx = 0,
-      dy = 0,
+      center: Point = { x: 0, y: 0 },
+      zoom = 1,
+      pointer: Cell | undefined,
       hover: Point | undefined,
       dirty = true
-    let stamp = '',
-      land: ReturnType<typeof makeLand> | undefined
+    const land = new Map<string, { key: string; image: ReturnType<typeof makeLand> }>()
+    let shown = new Set<string>()
+    let lastFrame = 0
+    let fades = new Map<string, number>()
     const backdrop = document.createElement('canvas')
     const bg = backdrop.getContext('2d', { alpha: false })!
     let backdropKey = ''
@@ -139,40 +132,83 @@ export function Board(props: BoardProps) {
     const observer = new ResizeObserver(resize)
     observer.observe(canvas)
     resize()
+    function syncCamera() {
+      const p = current.current
+      if (reset === p.reset && p.g.rooms[roomAt(center)]) return
+      // Arrow keys and map jumps may be followed by a click before the next
+      // animation frame. Do not reuse the last island's elevated sprite hits.
+      center = { x: p.room.cx, y: p.room.cy }
+      zoom = p.zoom
+      reset = p.reset
+      pointer = undefined
+      hover = undefined
+      hitList = []
+      shown = new Set([p.room.id])
+      land.clear()
+      fades.clear()
+      dirty = true
+    }
     function camera() {
-      const { s, ox, oy } = framing(w, h, current.current.zoom)
-      return { s, x: ox + dx, y: oy + dy }
+      syncCamera()
+      const { s, ox, oy } = framing(w, h, zoom)
+      const [cx, cy] = project(center.x, center.y)
+      return { s, x: ox - cx * s, y: oy - cy * s }
     }
     function cellAt(px: number, py: number) {
-      const { room, build, order } = current.current
+      const { build, order } = current.current
       const { s, x, y } = camera()
       const u = (px - x) / s,
         v = (py - y) / s
-      const a = Math.floor((u / W + v / H) / 2 + 0.5),
-        b = Math.floor((v / H - u / W) / 2 + 0.5)
+      const p = unproject(u, v)
+      const world = { x: Math.round(p.x), y: Math.round(p.y) }
       if (!build && !order) {
         // A tall building in front must not steal the occupied tile behind it.
-        const onGround = hitList.find((hit) => hit.cell.x === a + room.cx && hit.cell.y === b + room.cy)
+        const onGround = hitList.find((hit) => same(hit.cell, world))
         if (onGround) return onGround.cell
         for (let i = hitList.length - 1; i >= 0; i--) {
           const b = hitList[i]
           if (Math.abs(u - b.x) < b.w && v <= b.y + 5 && v > b.y - b.h) return b.cell
         }
       }
-      if (Math.abs(a) > 7 || Math.abs(b) > 7) return
-      return { x: a + room.cx, y: b + room.cy }
+      if (shown.has(roomOf(world))) return world
     }
     function render(now: number) {
       raf = requestAnimationFrame(render)
       const p = current.current
-      const { room, g, rules, selected, build, layer, order, reduce } = p
+      const { g, rules, selected, build, layer, order, reduce } = p
       if (!w || !h || document.hidden) return
-      if (last === p && !dirty && (reduce ? now - painted < 500 : now - painted < 31)) return
-      if (last?.room.id !== room.id || reset !== p.reset) {
-        dx = dy = 0
-        reset = p.reset
-        hover = undefined
+      syncCamera()
+      if (last === p && !dirty && zoom === p.zoom && (reduce ? now - painted < 500 : now - painted < 31))
+        return
+      const dt = Math.min(64, Math.max(0, now - lastFrame))
+      lastFrame = now
+      if (reduce || Math.abs(zoom - p.zoom) < 0.001) zoom = p.zoom
+      else zoom += (p.zoom - zoom) * (1 - Math.exp(-dt / 68))
+      const desired = windowAt(g, center, zoom)
+      const focus = roomAt(center)
+      const active = new Map([[focus, 1]])
+      // On a change of quadrant, fade retiring islands out before reusing
+      // their slots. Never draw a fifth island or move the camera to fit them.
+      const step = reduce || zoom >= 1 ? 1 : dt / 120
+      for (const [id, value] of fades) {
+        if (id === focus || active.size === 4) continue
+        const target = desired.find((v) => v.room.id === id)?.alpha || 0
+        const alpha = Math.min(value + step, Math.max(value - step, target))
+        if (alpha > 0) active.set(id, alpha)
       }
+      for (const { room, alpha } of desired) {
+        if (active.size < 4 && !active.has(room.id)) active.set(room.id, Math.min(step, alpha))
+      }
+      fades = active
+      const islands = Array.from(active, ([id, alpha]) => ({ room: g.rooms[id], alpha })).sort(
+        (a, b) => a.room.cx + a.room.cy - b.room.cx - b.room.cy
+      )
+      for (const id of land.keys()) if (!active.has(id)) land.delete(id)
+      shown = new Set(islands.filter((v) => v.alpha >= 0.35).map((v) => v.room.id))
+      canvas.dataset.rooms = [...shown].join(' ')
+      canvas.dataset.center = center.x.toFixed(4) + ',' + center.y.toFixed(4)
+      canvas.dataset.zoom = zoom.toFixed(4)
+      if (pointer) updateHover()
       if (prev !== g) {
         if (!prev || prev.tick !== g.tick) {
           from = prev
@@ -189,19 +225,29 @@ export function Board(props: BoardProps) {
       const elapsed = reduce ? 1 : Math.min(1, (now - started) / Math.min(390, 610 / p.speed))
       const motion = elapsed * elapsed * (3 - 2 * elapsed)
       const fx = (now - fxStart) / 740
-      const id = [
-        room.id,
-        room.core,
-        g.seed,
-        g.mode,
-        g.seen.length,
-        Math.round(s * dpr * 2),
-        p.reset,
-      ].join(':')
-      if (!land || id !== stamp) {
-        land = makeLand(g, room, s * dpr)
-        stamp = id
-      }
+      const seen = new Set(g.seen)
+      const list = islands
+        .flatMap(({ room, alpha }) => {
+          const points = cells(room)
+          const scale = Math.max(0.65, Math.min(2, Math.round(s * dpr * 2) / 2))
+          // Discovery only invalidates the terrain of the island it changed.
+          const key = [
+            room.core,
+            g.seed,
+            g.mode,
+            scale,
+            points.filter((p) => seen.has(keyOf(p))).length,
+          ].join(':')
+          if (land.get(room.id)?.key !== key) {
+            land.set(room.id, { key, image: makeLand(g, room, scale) })
+          }
+          const [ox, oy] = project(room.cx, room.cy)
+          return points.map(({ x, y, px, py }) => ({ x, y, px: px + ox, py: py + oy, alpha }))
+        })
+        .sort((a, b) => a.py - b.py)
+      const id = islands
+        .map(({ room, alpha }) => room.id + ':' + land.get(room.id)!.key + ':' + alpha)
+        .join('/')
       // Clouds move only a few pixels per second. Keep the large gradients
       // and the resampled island off the hot path of every robot animation.
       const view = [id, ox, oy, w, h, s, dpr, Math.floor(t * 6)].join(':')
@@ -215,7 +261,22 @@ export function Board(props: BoardProps) {
         sky(bg, w, h, t)
         bg.translate(ox, oy)
         bg.scale(s, s)
-        bg.drawImage(land.cvs, -740, -410, land.cvs.width / land.ratio, land.cvs.height / land.ratio)
+        // Paint rear islands first so interior edges meet without a cliff.
+        for (const { room, alpha } of islands) {
+          const { cvs, ratio } = land.get(room.id)!.image
+          const [x, y] = project(room.cx, room.cy)
+          bg.globalAlpha = alpha
+          bg.drawImage(cvs, x - 740, y - 410, cvs.width / ratio, cvs.height / ratio)
+        }
+        if (islands.length > 1)
+          for (const { room, alpha } of islands) {
+            const [x, y] = project(room.cx, room.cy)
+            bg.globalAlpha = alpha * 0.75
+            const color = room.enemy ? '#ef7462' : room.id === focus ? '#fff6b8' : '#d4fbf9'
+            line(bg, '#2549529c', 6, x - 720, y, x, y - 360, x + 720, y, x, y + 360, x - 720, y)
+            line(bg, color, 3, x - 720, y, x, y - 360, x + 720, y, x, y + 360, x - 720, y)
+          }
+        bg.globalAlpha = 1
         backdropKey = view
       }
       c.resetTransform()
@@ -224,13 +285,11 @@ export function Board(props: BoardProps) {
       c.lineCap = c.lineJoin = 'round'
       c.translate(ox, oy)
       c.scale(s, s)
-      const seen = new Set(g.seen)
       const tiles = new Map(g.tiles.map((t) => [keyOf(t), t]))
       const all = Object.values(g.units)
       const units = new Map(all.map((u) => [keyOf(u), u]))
       const actor = selected && units.get(keyOf(selected))
-      const list = cells(room)
-      const visible = all.filter((u) => roomOf(u) === room.id)
+      const visible = all.filter((u) => shown.has(roomOf(u)))
       const inReach = (a: Point, keys: 'sight' | 'range') =>
         all.some((u) => u.side === 'me' && distance(a, u) <= (rules.plans[u.kind][keys] ?? -1))
       const blockers = new Set([...units.keys(), ...tiles.keys()])
@@ -242,6 +301,7 @@ export function Board(props: BoardProps) {
         const active = hover && same(hover, cell),
           picked = selected && same(selected, cell)
         c.save()
+        c.globalAlpha = cell.alpha
         c.translate(px, py)
         if (tile?.kind === 'crystal') {
           glow(c, '#ffdf476d', 0, -8, 40 + Math.sin(t * 2) * 3)
@@ -294,17 +354,8 @@ export function Board(props: BoardProps) {
             unit.kind === 'worker' || unit.kind === 'guard' || unit.kind === 'raider' ? 20 : 37
           oval(c, '#274c443e', 2, 3, size * 1.2, size * 0.43)
           oval(c, '#153c4452', 0, 1, size, size * 0.4)
-          if (unit.side === 'wild' || picked)
-            oval(
-              c,
-              '',
-              0,
-              0,
-              size + 6,
-              (size + 6) * 0.47,
-              unit.side === 'wild' ? '#ff5442' : '#fffde2',
-              3
-            )
+          if (unit.side !== 'me' || picked)
+            oval(c, '', 0, 0, size + 6, (size + 6) * 0.47, unit.side !== 'me' ? '#ff5442' : '#fffde2', 3)
         }
         c.restore()
       }
@@ -312,27 +363,36 @@ export function Board(props: BoardProps) {
         const routes = actor && !visible.includes(actor) ? [...visible, actor] : visible
         for (const u of routes) {
           if (!u.path.length || u.side !== 'me') continue
-          // Draw only continuous segments in the current room. An order can
-          // enter and leave it more than once while avoiding blocked tiles.
+          // Keep continuous segments across every displayed seam.
           let segment: Cell[] = []
           const draw = () => {
-            if (segment.length > 1)
-              path(c, iso(segment[0], room), segment.slice(1), room, t, u.cargo ? '#ffe367' : '#fffbd6')
+            if (segment.length > 1) path(c, segment, t, u.cargo ? '#ffe367' : '#fffbd6')
             segment = []
           }
           for (const step of [[u.x, u.y] as Cell, ...u.path]) {
-            if (roomOf({ x: step[0], y: step[1] }) === room.id) segment.push(step)
+            if (shown.has(roomOf({ x: step[0], y: step[1] }))) segment.push(step)
             else if (segment.length) draw()
           }
           draw()
         }
       }
-      if (!room.core) {
-        const [x, y] = project(room.x - room.cx, room.y - room.cy)
+      for (const { room, alpha } of islands) {
+        if (room.core) continue
+        const [x, y] = project(room.x, room.y)
         c.save()
+        c.globalAlpha = alpha
         c.translate(x, y)
-        diamond(c, '#ffeb8166', 47, 23, 0, '#fff2cb', 3)
+        diamond(
+          c,
+          room.enemy ? '#ff544278' : '#ffeb8166',
+          47,
+          23,
+          0,
+          room.enemy ? '#ff826d' : '#fff2cb',
+          3
+        )
         paint(c, 'site')
+        if (room.enemy) badge(c, 0, -60, '!', '#fff', '#c94837')
         c.restore()
       }
       hitList = []
@@ -344,6 +404,7 @@ export function Board(props: BoardProps) {
         if ((!tile || tile.kind === 'water') && !u) continue
         let { px, py } = cell
         c.save()
+        c.globalAlpha = cell.alpha
         if (u) {
           const old = from?.units[u.id]
           if (old && distance(old, u) === 1) {
@@ -359,7 +420,7 @@ export function Board(props: BoardProps) {
           if (u.kind === 'forge' && u.cool)
             for (let i = 0; i < 3; i++) {
               const f = (t * 0.6 + i / 3) % 1
-              c.globalAlpha = (1 - f) * 0.64
+              c.globalAlpha = cell.alpha * (1 - f) * 0.64
               oval(c, '#ffffdf', 9 + f * 12, -64 - f * 32, 3 + f * 7)
             }
           if (u.cargo) {
@@ -371,13 +432,14 @@ export function Board(props: BoardProps) {
           }
           if (u.kind === 'core') glint(c, 20, -75, 0.53 + Math.sin(t * 2) * 0.24)
           labels.push({ x: px, y: py, u })
-          hitList.push({
-            x: px,
-            y: py,
-            w: mobile ? 19 : 26,
-            h: mobile ? 34 : u.kind === 'wall' ? 30 : 50,
-            cell,
-          })
+          if (shown.has(roomOf(cell)))
+            hitList.push({
+              x: px,
+              y: py,
+              w: mobile ? 19 : 26,
+              h: mobile ? 34 : u.kind === 'wall' ? 30 : 50,
+              cell,
+            })
         } else if (tile) {
           c.translate(px, py)
           const blocked = visible.some(
@@ -386,7 +448,7 @@ export function Board(props: BoardProps) {
               Math.abs(v.x - v.y - (cell.x - cell.y)) <= 0.5 &&
               distance(v, cell) <= 2
           )
-          if (blocked && tile.kind === 'tree') c.globalAlpha = 0.46
+          if (blocked && tile.kind === 'tree') c.globalAlpha *= 0.46
           paint(c, tile.kind, Math.floor(noise(cell.x, cell.y) * 12), tile.stock)
           if (tile.kind === 'crystal' && tile.stock > 0) {
             const v = (t * 0.53 + noise(cell.y, cell.x)) % 1
@@ -401,7 +463,7 @@ export function Board(props: BoardProps) {
         c.restore()
       }
       if (hover && build) {
-        const [x, y] = project(hover.x - room.cx, hover.y - room.cy)
+        const [x, y] = project(hover.x, hover.y)
         c.save()
         c.translate(x, y)
         c.globalAlpha = 0.74
@@ -409,6 +471,9 @@ export function Board(props: BoardProps) {
         c.restore()
       }
       for (const { x, y, u } of labels) {
+        const room = g.rooms[roomOf(u)]
+        c.save()
+        c.globalAlpha = active.get(room.id) || 0
         const hp = rules.plans[u.kind].hp
         const height = {
           worker: 46,
@@ -420,13 +485,17 @@ export function Board(props: BoardProps) {
           forge: 63,
           tower: 73,
         }[u.kind]
-        if (u.side === 'wild' || u.hp < hp || (selected && same(selected, u))) {
+        if (u.side !== 'me' || u.hp < hp || (selected && same(selected, u))) {
           const py = y - height
           box(c, ink, x - 22, py, 44, 7, 4)
-          box(c, u.side === 'wild' ? '#ff7861' : '#77f4ae', x - 20, py + 1.5, (40 * u.hp) / hp, 4, 3)
-          if (u.side === 'wild') badge(c, x, py - 15, '!', '#fff', '#c94837')
+          box(c, u.side !== 'me' ? '#ff7861' : '#77f4ae', x - 20, py + 1.5, (40 * u.hp) / hp, 4, 3)
+          if (u.side !== 'me') badge(c, x, py - 15, '!', '#fff', '#c94837')
         }
-        if (u.kind === 'core' && !['nature', 'traffic', 'vision', 'defense'].includes(layer)) {
+        if (
+          u.side === 'me' &&
+          u.kind === 'core' &&
+          !['nature', 'traffic', 'vision', 'defense'].includes(layer)
+        ) {
           const qty =
             layer === 'credit'
               ? room.credit
@@ -439,15 +508,34 @@ export function Board(props: BoardProps) {
         }
         if (layer === 'traffic' && u.side === 'me' && (u.kind === 'worker' || u.kind === 'guard'))
           badge(c, x, y - 52, String(u.fuel), '#fff3ae', ink)
+        c.restore()
       }
+      if (islands.length > 1)
+        for (const { room, alpha } of islands) {
+          const [x, y] = project(room.cx - 6, room.cy - 6)
+          c.save()
+          c.translate(x, y)
+          c.globalAlpha = alpha
+          const size = Math.max(1, 0.8 / s)
+          c.scale(size, size)
+          badge(
+            c,
+            0,
+            0,
+            roomName(room),
+            room.id === focus ? '#fff3ae' : '#fff',
+            room.enemy ? '#b03d32' : ink
+          )
+          c.restore()
+        }
       if (fx < 1 && !reduce)
         for (const e of g.effects) {
-          if (roomOf({ x: e.p[0], y: e.p[1] }) !== room.id) continue
-          const [x, y] = iso(e.p, room)
+          if (!shown.has(roomOf({ x: e.p[0], y: e.p[1] }))) continue
+          const [x, y] = project(...e.p)
           c.save()
           c.globalAlpha = Math.min(1, (1 - fx) * 2)
           if (e.to && fx < 0.57) {
-            const [a, b] = iso(e.to, room),
+            const [a, b] = project(...e.to),
               col = e.type === 'hit' ? '#ff6f49' : e.type === 'harvest' ? '#ffe968' : '#78faff'
             line(c, col, 5, x, y - 25, a, b - 12)
             line(c, '#fffdea', 1.6, x, y - 25, a, b - 12)
@@ -500,12 +588,20 @@ export function Board(props: BoardProps) {
         } else if (moved || Math.hypot(e.clientX - anchor[0], e.clientY - anchor[1]) > 5) {
           moved = true
           const s = camera().s
-          dx = Math.max(-710 * s, Math.min(710 * s, dx + e.clientX - old[0]))
-          dy = Math.max(-370 * s, Math.min(370 * s, dy + e.clientY - old[1]))
+          const d = unproject((e.clientX - old[0]) / s, (e.clientY - old[1]) / s)
+          const radius = current.current.g.radius
+          const clamp = (n: number) => Math.max(-radius, Math.min(radius, n))
+          center = { x: clamp(center.x - d.x), y: clamp(center.y - d.y) }
+          const id = roomAt(center)
+          if (id !== current.current.room.id) current.current.onRoom(id)
         }
         points.set(e.pointerId, [e.clientX, e.clientY])
       }
-      const next = cellAt(e.offsetX, e.offsetY)
+      pointer = [e.offsetX, e.offsetY]
+      updateHover()
+    }
+    function updateHover() {
+      const next = pointer && cellAt(...pointer)
       if (hover !== next && (!hover || !next || !same(hover, next))) {
         hover = next
         current.current.onHover(next)
@@ -525,6 +621,7 @@ export function Board(props: BoardProps) {
       current.current.onZoom(current.current.zoom * Math.exp(-e.deltaY * 0.0015))
     }
     function leave() {
+      pointer = undefined
       hover = undefined
       current.current.onHover()
       dirty = true

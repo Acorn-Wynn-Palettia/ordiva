@@ -7,7 +7,7 @@ from . import VERSION
 from .backup import export_save, restore_save
 from .cards import PRESETS, check, integer
 from .game import RULES, Game
-from .world import BLUEPRINTS, HALF, MODES, dist, fresh, pos
+from .world import BATTLES, HALF, MODES, NODE_MAX, account, capital, fresh, pos, sight
 
 SLOTS = 4
 AWAY_MAX = 300
@@ -32,27 +32,71 @@ def load(serialized):
     return book
 
 
-def player_view(g):
+def player_view(g, side="me"):
     if g["radius"] == HALF:
         return g
-    seen = set(g["seen"])
-    allies = [u for u in g["units"].values() if u["side"] == "me"]
+    team = account(g, side)
+    seen, live = set(team["seen"]), sight(g, side)
+    tiles = [
+        t if t["kind"] not in NODE_MAX or pos(t) in live else {**t, "stock": -1}
+        for t in g["tiles"]
+        if f"{t['x']},{t['y']}" in seen
+    ]
+    view = {**g, **team, "tiles": tiles, "units": {}}
+    battle = g["mode"] in BATTLES
+    for uid, u in g["units"].items():
+        if u["side"] == side:
+            view["units"][uid] = u if side == "me" else {**u, "side": "me"}
+        elif pos(u) in live:
+            if not battle:
+                view["units"][uid] = u
+                continue
+            # Return the silhouette and damage, never the other seat's orders,
+            # economic data, card identifiers or execution trace.
+            view["units"][uid] = {
+                **{k: u[k] for k in ("id", "kind", "x", "y", "hp")},
+                "side": "enemy",
+                "cards": [None] * 3,
+                "trace": [],
+                "path": [],
+            }
+    if not battle:
+        return view
 
-    def visible(obj):
-        return any(dist(pos(a), pos(obj)) <= BLUEPRINTS[a["kind"]]["sight"] for a in allies)
+    view.pop("opponent")
+    view.pop("seq")
+    view["capital"] = capital(g, side)
+    view["enemyCapital"] = capital(g, "opponent" if side == "me" else "me")
+    view["rooms"] = {}
+    for rid, room in g["rooms"].items():
+        core = g["units"].get(room["core"])
+        if core and core["side"] != side:
+            visible = pos(core) in live
+            room = {
+                **room,
+                "credit": 0,
+                "wood": 0,
+                "alloy": 0,
+                "custom": {},
+                "core": core["id"] if visible else None,
+                "enemy": visible or rid == view["enemyCapital"],
+            }
+            if not room["enemy"]:
+                room.pop("enemy")
+        view["rooms"][rid] = room
+    view["effects"] = []
+    for fx in g["effects"]:
+        if tuple(fx["p"]) not in live or (fx["to"] and tuple(fx["to"]) not in live):
+            continue
+        if side != "me" and fx["type"] in ("shot", "hit"):
+            fx = {**fx, "type": "hit" if fx["type"] == "shot" else "shot"}
+        view["effects"].append(fx)
+    if side != "me":
+        view["state"] = {"won": "lost", "lost": "won"}.get(g["state"], g["state"])
+    return view
 
-    tiles = []
-    for t in g["tiles"]:
-        if f"{t['x']},{t['y']}" in seen:
-            tiles.append(t if not t["stock"] or visible(t) else {**t, "stock": -1})
-    return {
-        **g,
-        "tiles": tiles,
-        "units": {uid: u for uid, u in g["units"].items() if u["side"] == "me" or visible(u)},
-    }
 
-
-def state(book, result=None):
+def state(book, result=None, *, side="me"):
     g = book["saves"][book["slot"]]
     return {
         "version": VERSION,
@@ -72,18 +116,25 @@ def state(book, result=None):
         ],
         "away": book["away"].get(book["slot"], False),
         "awayMax": AWAY_MAX,
-        "world": player_view({**g, "library": {**PRESETS, **book["cards"]}}),
+        "world": player_view({**g, "library": {**PRESETS, **book["cards"]}}, side),
         "rules": RULES,
         "result": result,
     }
 
 
-def request(book, cmd, now=None):
+def request(book, cmd, now=None, *, side="me", joined=False):
     """Run inside the caller's atomic save transaction. No I/O or hidden timers."""
     check(isinstance(cmd, dict))
     now = int(time.time() if now is None else now)
+    current = book["saves"][book["slot"]]
+    if side != "me":
+        check(side == "opponent" and current["mode"] == "duel" and joined, "denied")
+        check(
+            cmd.get("op") not in ("new", "switch", "export", "restore", "away", "wake", "tick"),
+            "denied",
+        )
     if cmd.get("op") == "read":
-        return state(book)
+        return state(book, side=side)
     check(type(cmd.get("rev")) is int and cmd["rev"] == book["rev"], "stale")
     op = cmd.get("op")
     result = None
@@ -115,8 +166,10 @@ def request(book, cmd, now=None):
         key = book["slot"]
         g = book["saves"][key]
         g["library"] = {**PRESETS, **book["cards"]}
+        if g["mode"] == "duel":
+            check(joined, "awaitGuest")
         if op == "away":
-            check(g["mode"] != "tutorial" and isinstance(cmd.get("enabled"), bool))
+            check(g["mode"] not in ("tutorial", "duel") and isinstance(cmd.get("enabled"), bool))
             book["away"][key] = cmd["enabled"]
         elif op == "wake":
             check(book["away"].get(key), "denied")
@@ -126,12 +179,12 @@ def request(book, cmd, now=None):
             sim.advance(elapsed)
             result = g["tick"] - before
         else:
-            result = Game(g).run(cmd)
-            if op == "register":
+            result = Game(g, side).run(cmd)
+            if op == "register" and side == "me":
                 book["cards"] = {k: c for k, c in g["library"].items() if k not in PRESETS}
         book["savedAt"][key] = now
     book["rev"] += 1
-    return state(book, result)
+    return state(book, result, side=side)
 
 
 def apply(serialized, payload, now=None):
@@ -142,6 +195,8 @@ def apply(serialized, payload, now=None):
         book = load(serialized)
         cmd = json.loads(payload)
         result = request(book, cmd, now)
+        # The portable worker has no guest listener. Never commit an unplayable slot.
+        check(result["world"]["mode"] != "duel", "desktopOnly")
         return json.dumps(
             {
                 "data": result,

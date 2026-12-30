@@ -51,6 +51,16 @@ import type { Lang } from './i18n'
 import { standalone } from './transport'
 import { Coop } from './Coop'
 
+const modeIcons = {
+  tutorial: 'core',
+  frontier: 'guard',
+  peaceful: 'tree',
+  rival: 'tower',
+  duel: 'raider',
+} as const
+const modes = (Object.keys(modeIcons) as Mode[]).filter((m) => !standalone || m !== 'duel')
+const roomLabel = (r: Room) => (r.enemy ? 'enemyBase' : r.core ? 'core' : 'site')
+
 export function Worlds({
   start,
 }: {
@@ -88,24 +98,27 @@ export function Worlds({
           {!standalone && <Coop />}
           {d.slots.map((s, i) => (
             <div className="row saveRow" key={i}>
-              <Icon
-                name={
-                  s
-                    ? (['core', 'guard', 'tree'] as const)[
-                        ['tutorial', 'frontier', 'peaceful'].indexOf(s.mode)
-                      ]
-                    : 'site'
-                }
-                size={48}
-              />
+              <Icon name={s ? modeIcons[s.mode] : 'site'} size={48} />
               <div className="grow">
                 <strong>
                   {t('slot', i + 1)} {String(i) === d.slot ? '· ' + t('current') : ''}
                 </strong>
-                <p>{s ? t(s.mode) + ' · ' + t('tick', s.tick) + ' · ' + t(s.state) : t('empty')}</p>
+                <p>
+                  {s
+                    ? t(s.mode) +
+                      ' · ' +
+                      t('tick', s.tick) +
+                      ' · ' +
+                      t(
+                        (s.mode === 'duel' || s.mode === 'rival') && s.state === 'won'
+                          ? 'battleWon'
+                          : s.state
+                      )
+                    : t('empty')}
+                </p>
               </div>
               <div className="row saveTools">
-                {s && (
+                {s && !(d.lan?.active && d.world.mode === 'duel' && d.world.state === 'playing') && (
                   <Tool
                     icon={Download}
                     label={t('backup')}
@@ -175,14 +188,14 @@ export function Worlds({
             </div>
           ) : (
             <>
-              {(['tutorial', 'frontier', 'peaceful'] as Mode[]).map((m, i) => (
+              {modes.map((m) => (
                 <button
                   key={m}
                   className="row choice"
                   aria-pressed={mode === m}
                   onClick={() => setMode(m)}
                 >
-                  <Icon name={(['core', 'guard', 'tree'] as const)[i]} size={52} />
+                  <Icon name={modeIcons[m]} size={52} />
                   <span className="grow">
                     <strong>{t(m)}</strong>
                     <small>{t(m + 'Desc')}</small>
@@ -277,7 +290,7 @@ export function Settings({
             {t(reduce ? 'on' : 'off')}
           </button>
         </div>
-        {!d.lan?.active && d.world.mode !== 'tutorial' && (
+        {!d.lan?.active && d.world.mode !== 'tutorial' && d.world.mode !== 'duel' && (
           <>
             <div className="row">
               <RotateCcw size={18} />
@@ -299,7 +312,17 @@ export function Settings({
           {t('help')}
           <ChevronRight size={17} />
         </button>
-        <p>{t(d.lan?.guest ? 'guestInfo' : standalone ? 'localSave' : 'desktopSave')}</p>
+        <p>
+          {t(
+            d.lan?.guest
+              ? d.world.mode === 'duel'
+                ? 'duelGuest'
+                : 'guestInfo'
+              : standalone
+                ? 'localSave'
+                : 'desktopSave'
+          )}
+        </p>
         <p className="meta">
           Ordiva · {d.version} · {t('seed')} {d.world.seed}
         </p>
@@ -340,7 +363,7 @@ export function Log({ jump }: { jump: (p: Point) => void }) {
         {Object.entries(g.stats).map(([k, v]) => (
           <div key={k}>
             <b>{v}</b>
-            <small>{t(k)}</small>
+            <small>{t(k === 'kills' && g.capital ? 'destroyed' : k)}</small>
           </div>
         ))}
       </div>
@@ -389,7 +412,7 @@ export function Lab({ room, automate }: { room: Room; automate: (u: Unit, name: 
           <strong className="grow">{t('room', roomName(room))}</strong>
           <Cost price={{ credit: room.credit, wood: room.wood, alloy: room.alloy }} />
         </div>
-        {d.lan?.guest ? (
+        {d.lan?.guest && d.world.mode !== 'duel' ? (
           <p>{t('guestRecipes')}</p>
         ) : (
           <>
@@ -408,7 +431,9 @@ export function Lab({ room, automate }: { room: Room; automate: (u: Unit, name: 
               <p>{t('registerInfo')}</p>
               <button
                 className="primary"
-                disabled={total <= value || value < 2 || credit < 1 || !name.trim() || !room.core}
+                disabled={
+                  total <= value || value < 2 || credit < 1 || !name.trim() || !room.core || room.enemy
+                }
                 onClick={create}
               >
                 {t('recipe')}
@@ -451,7 +476,11 @@ export function Lab({ room, automate }: { room: Room; automate: (u: Unit, name: 
                 {t('value')} {s.value}
               </small>
             </span>
-            <button className="soft" onClick={() => send({ op: 'make', room: room.id, name: k })}>
+            <button
+              className="soft"
+              disabled={!room.core || room.enemy}
+              onClick={() => send({ op: 'make', room: room.id, name: k })}
+            >
               {t('make')} <Cost price={s} />
             </button>
             <button
@@ -461,7 +490,7 @@ export function Lab({ room, automate }: { room: Room; automate: (u: Unit, name: 
             >
               {t('recycle')}
             </button>
-            {!d.lan?.guest && forge && (
+            {(!d.lan?.guest || d.world.mode === 'duel') && forge && (
               <button className="soft" onClick={() => automate(forge, k)}>
                 <Anvil size={16} />
                 {t('automate')}
@@ -478,7 +507,7 @@ type MapProps = {
   room: Room
   go: (r: Room) => void
   locate: (u: Unit) => void
-  dispatch: (u: Unit, r: Room) => void
+  dispatch: (u: Unit, r: Room, assault?: boolean) => void
   active?: Unit
   ordering: boolean
 }
@@ -488,7 +517,7 @@ export function WorldMap({ room, go, locate, dispatch, active, ordering }: MapPr
     t,
   } = useUI()
   const mobile = Object.values(g.units).filter((u) => u.side === 'me' && movable(u))
-  const sites = Object.values(g.rooms).filter((r) => !r.core)
+  const sites = Object.values(g.rooms).filter((r) => !r.core && !r.enemy)
   const [target, setTarget] = useState('')
   const ranger = active?.side === 'me' && active.kind === 'guard' ? active : undefined
   if (ranger) sites.sort((a, b) => distance(a, ranger) - distance(b, ranger))
@@ -503,9 +532,9 @@ export function WorldMap({ room, go, locate, dispatch, active, ordering }: MapPr
             {Object.values(g.rooms).map((r) => (
               <button
                 key={r.id}
-                className="region"
+                className={'region' + (r.enemy ? ' hostile' : '')}
                 aria-pressed={room.id === r.id}
-                aria-label={t('room', roomName(r)) + ' · ' + t(r.core ? 'core' : 'site')}
+                aria-label={t('room', roomName(r)) + ' · ' + t(roomLabel(r))}
                 style={
                   g.mode === 'tutorial' ? {} : { gridColumn: r.cx / 15 + 2, gridRow: r.cy / 15 + 2 }
                 }
@@ -572,11 +601,11 @@ export function WorldMap({ room, go, locate, dispatch, active, ordering }: MapPr
                       }
                       stroke="#24495a"
                       strokeWidth={2}
-                      fill="#ff9941"
+                      fill={r.enemy ? '#ef503a' : '#ff9941'}
                     />
                   )}
                 </svg>
-                <small>{t(r.core ? 'core' : 'site')}</small>
+                <small>{t(roomLabel(r))}</small>
               </button>
             ))}
           </div>
@@ -584,6 +613,23 @@ export function WorldMap({ room, go, locate, dispatch, active, ordering }: MapPr
         </div>
         {!single && (
           <div className="stack mapRoster">
+            {ranger && g.enemyCapital && g.state === 'playing' && (
+              <div className="subpanel stack">
+                {Object.values(g.rooms)
+                  .filter((r) => r.enemy)
+                  .map((r) => (
+                    <button
+                      key={r.id}
+                      className="primary alert"
+                      onClick={() => dispatch(ranger, r, true)}
+                    >
+                      <Target size={15} />
+                      {t('assaultBase', roomName(r))}
+                    </button>
+                  ))}
+                <small>{t('assaultHelp')}</small>
+              </div>
+            )}
             {ranger && destination && (
               <div className="subpanel stack">
                 <b>{t('surveyRoute', ranger.id)}</b>
@@ -610,7 +656,7 @@ export function WorldMap({ room, go, locate, dispatch, active, ordering }: MapPr
             )}
             <h3>{t('islandBases')}</h3>
             {Object.values(g.rooms)
-              .filter((r) => r.core)
+              .filter((r) => r.core && !r.enemy)
               .map((r) => (
                 <button key={r.id} className="choice row wraps" onClick={() => locate(g.units[r.core!])}>
                   <House size={16} />
@@ -690,22 +736,22 @@ export function Outcome({ reset }: { reset: () => void }) {
   return (
     <Modal title={t('endName')} icon={Flag}>
       <div className="outcome stack">
-        <Icon name={won ? 'beacon' : 'core'} size={108} />
-        <h2>{t(g.state)}</h2>
-        <p>{t(won ? 'endWin' : 'endLost')}</p>
+        <Icon name={won ? (g.capital ? 'guard' : 'beacon') : 'core'} size={108} />
+        <h2>{t(g.capital && won ? 'battleWon' : g.state)}</h2>
+        <p>{t(g.capital ? (won ? 'battleWin' : 'battleLost') : won ? 'endWin' : 'endLost')}</p>
         <div className="stats">
           {(['income', 'timber', 'kills'] as const).map((k) => (
             <div key={k}>
               <b>{g.stats[k]}</b>
-              <small>{t(k)}</small>
+              <small>{t(k === 'kills' && g.capital ? 'destroyed' : k)}</small>
             </div>
           ))}
         </div>
         {lan?.guest ? (
-          <p>{t('guestInfo')}</p>
+          <p>{t(g.mode === 'duel' ? 'duelGuest' : 'guestInfo')}</p>
         ) : (
           <>
-            {won && (
+            {won && !g.capital && (
               <button
                 className="primary"
                 onClick={async () => {
@@ -743,7 +789,7 @@ export function Inspector({
   viewed: string
   locate: (u: Unit) => void
   overview: () => void
-  order: () => void
+  order: (assault?: boolean) => void
   cards: (unit: Unit, port: number) => void
 }) {
   const { d, t, send, notify } = useUI()
@@ -755,7 +801,9 @@ export function Inspector({
     u?.kind ||
     tile?.kind ||
     (!r.core && same(cell, r)
-      ? 'site'
+      ? r.enemy
+        ? 'enemyBase'
+        : 'site'
       : g.mode === 'tutorial' || g.seen.includes(keyOf(cell))
         ? 'emptyCell'
         : 'fog')
@@ -775,7 +823,7 @@ export function Inspector({
     <aside className="inspector surface" aria-label={t('detail')}>
       <div className="row inspectorHead">
         {label !== 'fog' && label !== 'emptyCell' && label !== 'water' && (
-          <Icon name={label} size={56} />
+          <Icon name={label === 'enemyBase' ? 'core' : label} size={56} />
         )}
         <div className="grow">
           <h2>{t(label)}</h2>
@@ -816,7 +864,7 @@ export function Inspector({
             )}
           </div>
         )}
-        {!r.core && (surveyor || (atSite && (!u || (own && movableUnit)))) && (
+        {!r.enemy && !r.core && (surveyor || (atSite && (!u || (own && movableUnit)))) && (
           <button
             className="primary"
             onClick={async () => {
@@ -851,7 +899,7 @@ export function Inspector({
                   </b>
                 </>
               )}
-              {u.kind === 'worker' && (
+              {u.kind === 'worker' && own && (
                 <>
                   <span>
                     <SquareStack />
@@ -936,7 +984,7 @@ export function Inspector({
                 )}
                 {(movableUnit || u.kind === 'tower') && (
                   <div className="row buttons">
-                    <button className="primary" onClick={order}>
+                    <button className="primary" onClick={() => order()}>
                       <Hand size={16} />
                       {t('manual')}
                     </button>
@@ -950,6 +998,12 @@ export function Inspector({
                       </button>
                     )}
                   </div>
+                )}
+                {u.kind === 'guard' && g.enemyCapital && (
+                  <button className="soft" onClick={() => order(true)}>
+                    <Target size={16} />
+                    {t('assault')}
+                  </button>
                 )}
                 {movableUnit && !!u.order && u.order.action !== 'home' && (
                   <button className="soft" onClick={() => send({ op: 'order', id, action: 'home' })}>
@@ -976,7 +1030,7 @@ export function Inspector({
                     {t('repair')} <Cost price={prices.repair} />
                   </button>
                 )}
-                {!d.lan?.guest &&
+                {(!d.lan?.guest || g.mode === 'duel') &&
                   u.kind !== 'core' &&
                   (confirm ? (
                     <div className="stack">

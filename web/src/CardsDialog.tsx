@@ -65,6 +65,7 @@ export function CardsDialog({ unit, port, recipe }: Props) {
   const [chosen, choose] = useState<string>(unit?.cards[port] || '')
   const [json, showJson] = useState('')
   const { world: g, rules } = d
+  const editable = !d.lan?.guest || g.mode === 'duel'
   function changeTarget(k: Kind) {
     setTarget(k)
     choose('')
@@ -97,7 +98,13 @@ export function CardsDialog({ unit, port, recipe }: Props) {
   return (
     <Modal icon={SquareStack} title={t('deck') + (unit ? ' · ' + t('port', port) : '')} wide>
       <div className="stack">
-        {!d.lan?.guest && <Tabs active={tab} items={['library', 'editor', 'generate']} set={setTab} />}
+        {editable && (
+          <Tabs
+            active={tab}
+            items={d.lan?.guest ? ['library', 'editor'] : ['library', 'editor', 'generate']}
+            set={setTab}
+          />
+        )}
         <div className="row wraps">
           <div className="row grow">
             <Icon name={target} size={33} />
@@ -137,7 +144,7 @@ export function CardsDialog({ unit, port, recipe }: Props) {
                   {unit?.cards[port] === k && <Check size={16} />}
                 </button>
               ))}
-              {!d.lan?.guest && (
+              {editable && (
                 <button className="soft" onClick={() => edit()}>
                   <Plus size={17} />
                   {t('newCard')}
@@ -153,7 +160,7 @@ export function CardsDialog({ unit, port, recipe }: Props) {
                 <RuleRows card={selected} />
                 {!available(selected, g) && <p className="danger">{t('missingRecipe')}</p>}
                 <div className="row wraps">
-                  {!d.lan?.guest && (
+                  {editable && (
                     <button className="soft" onClick={() => edit(active)}>
                       <Pencil size={16} />
                       {t('edit')}

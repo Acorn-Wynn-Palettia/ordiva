@@ -1,13 +1,21 @@
 """Use two real loopback HTTP listeners. Never bind a network adapter in tests."""
 
 import json
+import os
+import shutil
+import socket
+import ssl
+import subprocess
 import tempfile
 import threading
 import unittest
-from http.client import HTTPConnection
+from contextlib import closing
+from http.client import HTTPConnection, HTTPSConnection
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
+from ordiva.cards import Invalid
 from ordiva.lan import allowed_address
 from ordiva.server import create_server
 
@@ -22,7 +30,9 @@ class CoopTest(unittest.TestCase):
         thread.start()
         self.addCleanup(thread.join, 3)
         self.addCleanup(server.shutdown)
+        self.directory = Path(tmp.name)
         self.host = server.server_port
+        self.storage = server.storage
         self.post("new", rev=0, mode="peaceful", slot=1, seed=3)
         card = {
             "name": "private",
@@ -35,11 +45,15 @@ class CoopTest(unittest.TestCase):
         self, op, *, guest=False, expected=200, auth=True, path="/api/play", headers=None, **cmd
     ):
         port = self.visitor if guest else self.host
-        conn = HTTPConnection("127.0.0.1", port, timeout=4)
+        conn = (
+            HTTPSConnection("127.0.0.1", port, timeout=4, context=self.tls)
+            if guest and hasattr(self, "tls")
+            else HTTPConnection("127.0.0.1", port, timeout=4)
+        )
         try:
             h = {
                 "Content-Type": "application/json",
-                "Origin": f"http://127.0.0.1:{port}",
+                "Origin": f"{'https' if isinstance(conn, HTTPSConnection) else 'http'}://127.0.0.1:{port}",
                 "X-Ordiva": "1",
             }
             if guest and auth:
@@ -53,11 +67,14 @@ class CoopTest(unittest.TestCase):
         finally:
             conn.close()
 
-    def start(self):
+    def start(self, duel=False):
         data = self.post("lanStart", ip="127.0.0.1", rev=self.post("read")["rev"])
         self.visitor = urlsplit(data["lan"]["url"]).port
         code = data["lan"]["code"]
-        self.assertEqual(self.post("read", guest=True, auth=False), {"needsInvite": True})
+        self.assertEqual(
+            self.post("read", guest=True, auth=False),
+            {"needsInvite": True, **({"duel": True} if duel else {})},
+        )
         self.post("build", guest=True, auth=False, expected=400)
         self.post("join", code="wrong", guest=True, auth=False, expected=400)
         self.seat = self.post("join", guest=True, auth=False, code=code)["seat"]
@@ -108,6 +125,23 @@ class CoopTest(unittest.TestCase):
         self.post("lanStop")
         self.assertEqual(self.post("switch", slot=0, rev=3)["slot"], "0")
 
+    def test_inflight_sync_after_stop_cannot_rejoin_a_closed_or_replaced_room(self):
+        self.start()
+        previous = self.storage.coop.server
+        token = self.seat
+        self.post("lanStop")
+        with self.assertRaisesRegex(Invalid, "lanGone"):
+            self.storage.handle({"op": "sync", "rev": 2}, previous, token)
+        self.start()
+        with self.assertRaisesRegex(Invalid, "lanGone"):
+            self.storage.handle({"op": "sync", "rev": 2}, previous, token)
+        self.assertEqual(
+            self.post("sync", guest=True, headers={"X-Ordiva-Seat": token}, expected=400)["error"],
+            "lanGone",
+        )
+        self.assertIsNone(self.post("sync", guest=True, rev=2))
+        self.post("lanStop")
+
     def test_clock_and_edits_cross_once_without_duplication(self):
         self.start()
         self.assertTrue(self.post("sync", rev=2, joined=False)["lan"]["joined"])
@@ -133,3 +167,184 @@ class CoopTest(unittest.TestCase):
         self.post("register", text=padded, rev=2, expected=400)
         restored = self.post("restore", slot=2, text=padded, rev=2, path="/api/restore")
         self.assertEqual(restored["slot"], "2")
+
+    def test_lan_duel_separate_authority_and_real_victory(self):
+        self.post("new", mode="duel", slot=2, seed=3, rev=2)
+        self.assertEqual(self.post("tick", rev=3, expected=400)["error"], "awaitGuest")
+        self.start(duel=True)
+        host = self.post("read")
+        guest = self.post("read", guest=True)
+        self.assertEqual(host["world"]["capital"], "-1,0")
+        self.assertEqual(guest["world"]["capital"], "1,0")
+        self.assertNotIn("opponent", guest["world"])
+        self.assertNotIn(self.card, guest["world"]["library"])
+        self.assertNotIn("1", guest["world"]["units"])
+        self.assertEqual(guest["world"]["rooms"]["-1,0"]["credit"], 0)
+        self.assertNotIn("2", host["world"]["units"])
+        for command in (
+            dict(op="scrap", id="1"),
+            dict(op="load", id="1", card="care", port=0),
+            dict(op="chips", room="-1,0"),
+            dict(op="build", x=-13, y=0, kind="worker"),
+            dict(op="recipe", room="-1,0", name="glass", value=5, wood=1, credit=2),
+            dict(op="tick"),
+            dict(op="export", slot=2),
+            dict(op="host"),
+        ):
+            self.post(**command, guest=True, expected=400, rev=3, side="me")
+        self.post("export", slot=2, rev=3, expected=400)
+        self.assertEqual(host, self.post("read"))
+        # Simultaneous edits of independent teams do not race the shared revision.
+        self.post("load", id="1", card="care", port=1, rev=3)
+        g = self.post("build", x=13, y=0, kind="worker", card="logger", rev=3, guest=True)
+        self.assertEqual(g["world"]["chips"], 16)
+        self.assertEqual(self.post("read")["world"]["stats"]["spent"], 0)
+        self.post("build", x=14, y=0, kind="worker", rev=3, guest=True, expected=409)
+        self.post("tick", rev=g["rev"], count=12)
+        g = self.post("read", guest=True)
+        self.assertGreaterEqual(g["world"]["rooms"]["1,0"]["wood"], 6)
+        for x, y in [(13, 1), (14, 0), (15, 0)]:
+            g = self.post("build", kind="guard", x=x, y=y, card="patrol", rev=g["rev"], guest=True)
+            g = self.post(
+                "order", action="assault", id=g["result"], x=-14, y=-1, rev=g["rev"], guest=True
+            )
+        host = self.post("tick", rev=g["rev"], count=32)
+        enemies = [u for u in host["world"]["units"].values() if u["side"] == "enemy"]
+        self.assertTrue(enemies)
+        for u in enemies:
+            self.assertFalse(any(u["cards"]))
+            self.assertFalse(u["trace"])
+            self.assertNotIn("order", u)
+        result = self.post("tick", rev=host["rev"], count=40)
+        self.assertEqual(result["world"]["state"], "lost")
+        self.assertFalse(result["world"]["rooms"]["-1,0"]["core"])
+        winner = self.post("sync", guest=True, rev=host["rev"])
+        self.assertEqual(winner["world"]["state"], "won")
+        self.assertEqual(winner["world"]["stats"]["kills"], 1)
+        self.post("lanStop")
+        self.post("tick", rev=result["rev"], expected=400)
+
+    @staticmethod
+    def free_port():
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            return sock.getsockname()[1]
+
+    def test_public_proxy_authority_origin_and_no_cleartext_network_bind(self):
+        self.visitor = self.free_port()
+        opts = dict(
+            rev=2,
+            transport="proxy",
+            port=self.visitor,
+            ip="127.0.0.1",
+            endpoint="IsLe.example.test:443",
+        )
+        for edit in (
+            dict(ip="192.168.0.12"),
+            dict(ip="0.0.0.0"),
+            dict(port=0),
+            dict(port=65536),
+            dict(endpoint="https://host:44/path"),
+            dict(endpoint="bad@isle.example.test"),
+            dict(endpoint="0.0.0.0"),
+            dict(endpoint="isle.example.test:44#key"),
+            dict(transport="http"),
+        ):
+            self.post("lanStart", expected=400, **{**opts, **edit})
+        with patch.dict(os.environ, {"ORDIVA_TLS_CERT": "", "ORDIVA_TLS_KEY": ""}):
+            self.assertEqual(
+                self.post("lanStart", expected=400, **{**opts, "transport": "tls"})["error"],
+                "tlsRequired",
+            )
+        data = self.post("lanStart", **opts)
+        self.assertEqual(data["lan"]["url"], "https://isle.example.test/")
+        headers = {"Host": "isle.example.test", "Origin": "https://isle.example.test"}
+        for wrong in (
+            {"Host": "example.test"},
+            {"Origin": "http://isle.example.test"},
+            {"Host": "127.0.0.1", "X-Forwarded-Host": "isle.example.test"},
+        ):
+            self.post("read", guest=True, auth=False, expected=403, headers={**headers, **wrong})
+        self.seat = self.post(
+            "join", code=data["lan"]["code"], guest=True, auth=False, headers=headers
+        )["seat"]
+        guest = self.post(
+            "build", guest=True, rev=2, headers=headers, kind="worker", x=1, y=0, card="miner"
+        )
+        self.assertTrue(guest["lan"]["internet"])
+        self.assertEqual(guest["world"]["units"], self.post("read")["world"]["units"])
+        self.post("lanStop")
+
+    @unittest.skipUnless(
+        shutil.which("openssl"), "requires the OpenSSL CLI for a temporary certificate"
+    )
+    def test_direct_https_encrypted_guest_and_no_plaintext_fallback(self):
+        self.visitor = self.free_port()
+        cert, key = [str(self.directory / f) for f in ("tls.crt", "tls.key")]
+        subprocess.run(
+            [
+                "openssl",
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-days",
+                "1",
+                "-keyout",
+                key,
+                "-out",
+                cert,
+                "-subj",
+                "/CN=127.0.0.1",
+                "-addext",
+                "subjectAltName=IP:127.0.0.1",
+            ],
+            check=True,
+            capture_output=True,
+        )
+        self.tls = ssl.create_default_context(cafile=cert)
+        endpoint = f"127.0.0.1:{self.visitor}"
+        with patch.dict(os.environ, {"ORDIVA_TLS_CERT": cert, "ORDIVA_TLS_KEY": key}):
+            data = self.post(
+                "lanStart",
+                rev=2,
+                transport="tls",
+                endpoint=endpoint,
+                ip="127.0.0.1",
+                port=self.visitor,
+            )
+        self.assertEqual(data["lan"]["url"], f"https://{endpoint}/")
+        self.assertEqual(len(data["lan"]["code"]), 24)
+        with closing(HTTPConnection("127.0.0.1", self.visitor, timeout=4)) as conn:
+            with self.assertRaises(OSError):
+                conn.request("GET", "/health")
+                conn.getresponse()
+        self.seat = self.post("join", code=data["lan"]["code"], guest=True, auth=False)["seat"]
+        self.post("join", code=data["lan"]["code"], guest=True, auth=False, expected=400)
+        self.post("read", guest=True, headers={"Origin": "https://different.test"}, expected=403)
+        self.post("host", guest=True, expected=400)
+        self.post("build", guest=True, rev=2, x=1, y=0, kind="worker", card="miner")
+        host = self.post("tick", rev=3, count=6)
+        self.assertEqual(
+            self.post("sync", guest=True, rev=3)["world"]["units"], host["world"]["units"]
+        )
+        self.post("lanStop")
+        with self.assertRaises(OSError):
+            self.post("read", guest=True)
+
+    def test_duel_disconnect_pauses_clock_and_reconnect_restores_same_seat(self):
+        self.post("new", mode="duel", slot=2, seed=3, rev=2)
+        self.start(duel=True)
+        # Advance the test clock without sleeping or disconnecting other players.
+        import time
+
+        later = time.monotonic() + 21
+        with patch("ordiva.lan.time.monotonic", return_value=later):
+            self.assertFalse(self.post("sync", rev=3, joined=True)["lan"]["joined"])
+            self.assertEqual(self.post("tick", rev=3, expected=400)["error"], "awaitGuest")
+            self.assertEqual(self.post("read", guest=True)["world"]["capital"], "1,0")
+            self.assertTrue(self.post("read")["lan"]["joined"])
+            self.assertEqual(self.post("tick", rev=3)["world"]["tick"], 1)
+            self.post("lanStop")
+        self.post("tick", rev=4, expected=400)

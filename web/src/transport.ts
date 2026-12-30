@@ -110,7 +110,7 @@ async function native<T>(cmd: Command): Promise<T> {
     throw new Error('disconnected')
   })
   if (!res.ok) throw new Error(data.error || 'invalid')
-  if (data?.needsInvite) throw new Error('invite')
+  if (data?.needsInvite) throw new Error(data.duel ? 'duelInvite' : 'invite')
   return data
 }
 export async function join(code: string) {

@@ -1,5 +1,8 @@
 """One authoritative world. Commands are validated before their effects commit."""
 
+from copy import copy
+
+from . import rival
 from .cards import (
     COMMON,
     DEFAULT_CARD,
@@ -17,6 +20,7 @@ from .cards import (
     validate,
 )
 from .world import (
+    BATTLES,
     BLUEPRINTS,
     CAPACITY,
     FULL,
@@ -30,13 +34,16 @@ from .world import (
     SIZE,
     STOCK_LIMIT,
     WOOD,
+    account,
     add_unit,
+    capital,
     dist,
     inside,
     neighbors,
     pos,
     room_id,
     route,
+    sight,
 )
 
 RULES = {
@@ -74,7 +81,7 @@ def max_hp(unit):
 class Game:
     """Indexes exist only while handling a command. Only g needs persistence."""
 
-    def __init__(self, g):
+    def __init__(self, g, side="me"):
         self.g = g
         self.units = g["units"]
         self.tiles = {pos(t): t for t in g["tiles"]}
@@ -82,14 +89,26 @@ class Game:
         self.radius = g["radius"]
         self.blocks = set(self.at) | set(self.tiles)
         self.fixed = set(self.tiles) | {p for p, u in self.at.items() if u["kind"] not in MOBILE}
-        self.seen = set(g["seen"])
+        self.other = None
+        self._bind(side)
+        if g["mode"] in BATTLES:
+            # Both controllers share the authoritative indexes, but never a wallet,
+            # card library, command authority, log or explored set.
+            self.other = copy(self)
+            self.other._bind("opponent" if side == "me" else "me")
 
-    def event(self, code, n=0, origin=None):
-        self.g["log"].insert(
+    def _bind(self, side):
+        self.side = side
+        self.team = account(self.g, side)
+        self.seen = set(self.team["seen"])
+
+    def event(self, code, n=0, origin=None, *, side=None):
+        log = account(self.g, side or self.side)["log"]
+        log.insert(
             0,
             {"code": code, "n": n, "tick": self.g["tick"], "pos": pos(origin) if origin else None},
         )
-        del self.g["log"][48:]
+        del log[48:]
 
     def fx(self, name, origin, amount=0, target=None):
         self.g["effects"].append(
@@ -99,27 +118,24 @@ class Game:
     def observe(self):
         if self.radius == HALF:
             return
-        for u in self.units.values():
-            if u["side"] != "me":
+        for controller in (self, self.other):
+            if controller is None:
                 continue
-            x, y = pos(u)
-            r = BLUEPRINTS[u["kind"]]["sight"]
-            for i in range(max(-self.radius, x - r), min(self.radius, x + r) + 1):
-                dy = r - abs(i - x)
-                for j in range(max(-self.radius, y - dy), min(self.radius, y + dy) + 1):
-                    self.seen.add(f"{i},{j}")
-        self.g["seen"] = sorted(self.seen)
+            controller.seen.update(f"{x},{y}" for x, y in sight(self.g, controller.side))
+            controller.team["seen"] = sorted(controller.seen)
 
     def own(self, key):
         check(isinstance(key, str) and key in self.units, "missing")
         u = self.units[key]
-        check(u["side"] == "me", "denied")
+        check(u["side"] == self.side, "denied")
         return u
 
     def room(self, rid):
         check(type(rid) is str and rid in self.g["rooms"], "noBase")
         room = self.g["rooms"][rid]
-        check(room["core"] in self.units, "noBase")
+        check(
+            room["core"] in self.units and self.units[room["core"]]["side"] == self.side, "noBase"
+        )
         return room
 
     def coords(self, cmd):
@@ -127,9 +143,9 @@ class Game:
         check(all(integer(n, -self.radius, self.radius) for n in p), "outside")
         return p
 
-    def add(self, kind, p, home, key=None, side="me"):
+    def add(self, kind, p, home, key=None, side=None):
         check(inside(p, self.radius) and p not in self.blocks, "occupied")
-        u = add_unit(self.g, kind, *p, home, key, side)
+        u = add_unit(self.g, kind, *p, home, key, side or self.side)
         self.at[p] = u
         self.blocks.add(p)
         if kind not in MOBILE:
@@ -144,15 +160,33 @@ class Game:
         if u["kind"] == "core":
             room = self.g["rooms"][u["home"]]
             room.update(core=None, credit=0, wood=0, alloy=0, custom={})
-            if u["home"] == "0,0":
-                self.g["state"] = "lost"
+            side = u["side"]
+            home = capital(self.g, side)
+            if u["home"] == home:
+                self.g["state"] = "lost" if side == "me" else "won"
+            elif self.g["mode"] in BATTLES:
+                # No surviving service may bill the next occupant of this site.
+                for v in list(self.units.values()):
+                    if v["home"] != room["id"] or v["side"] != side:
+                        continue
+                    if v["kind"] in MOBILE:
+                        v.update(home=home, order={"action": "home"}, path=[], gather=None)
+                    else:
+                        self.remove(v)
         self.fx("break", u)
 
     def card(self, key, kind):
-        check(type(key) is str and key in self.g["library"], "badCard")
-        check(self.g["library"][key]["target"] == kind, "wrongKind")
-        check_recipes(self.g["library"][key], self.g["blueprints"])
-        check(self.g["chips"] >= FEE, "needChip")
+        check(type(key) is str and key in self.team["library"], "badCard")
+        check(self.team["library"][key]["target"] == kind, "wrongKind")
+        check_recipes(self.team["library"][key], self.team["blueprints"])
+        check(self.team["chips"] >= FEE, "needChip")
+
+    def check_space(self):
+        # Neither player can exhaust the other player's population budget.
+        if self.g["mode"] in BATTLES:
+            check(sum(u["side"] == self.side for u in self.units.values()) < 65, "limit")
+        else:
+            check(len(self.units) < 130, "limit")
 
     def build(self, cmd):
         p = self.coords(cmd)
@@ -162,7 +196,7 @@ class Game:
         check(type(kind) is str and kind in BLUEPRINTS and kind not in ("core", "raider"))
         check(p not in self.blocks, "occupied")
         check(self.radius == HALF or f"{p[0]},{p[1]}" in self.seen, "fog")
-        check(len(self.units) < 130, "limit")
+        self.check_space()
         if kind in MOBILE:
             check(dist(pos(room), p) <= 3, "nearBase")
         else:
@@ -183,11 +217,11 @@ class Game:
         key = cmd.get("card")
         if key is not None:
             self.card(key, kind)
-        pay(self.g, room, BLUEPRINTS[kind])
+        pay(self.team, room, BLUEPRINTS[kind])
         if kind in MOBILE:
-            self.g["stats"]["spent"] -= FULL
+            self.team["stats"]["spent"] -= FULL
         if key:
-            self.g["chips"] -= FEE
+            self.team["chips"] -= FEE
         u = self.add(kind, p, rid, key)
         self.fx("build", u)
         self.event("built", kind, u)
@@ -202,12 +236,12 @@ class Game:
         check(u["cards"][slot] != key, "unchanged")
         if key is not None:
             if u["kind"] == "core" and slot > 0:
-                check(type(key) is str and key in self.g["library"], "badCard")
-                target = self.g["library"][key]["target"]
+                check(type(key) is str and key in self.team["library"], "badCard")
+                target = self.team["library"][key]["target"]
             else:
                 target = u["kind"]
             self.card(key, target)
-            self.g["chips"] -= FEE
+            self.team["chips"] -= FEE
         u["cards"][slot] = key
         if slot == 0:
             u.update(mode="main" if key else "static", order=None, path=[], status="ready")
@@ -215,25 +249,25 @@ class Game:
 
     def register(self, cmd):
         card = parse(cmd["text"]) if "text" in cmd else validate(cmd.get("card"))
-        check_recipes(card, self.g["blueprints"])
-        for key, current in self.g["library"].items():
+        check_recipes(card, self.team["blueprints"])
+        for key, current in self.team["library"].items():
             if card == current:
                 return key
-        check(len(self.g["library"]) < len(PRESETS) + 80, "limit")
-        key = f"user{len(self.g['library'])}"
-        self.g["library"][key] = card
+        check(len(self.team["library"]) < len(PRESETS) + 80, "limit")
+        key = f"user{len(self.team['library'])}"
+        self.team["library"][key] = card
         return key
 
     def recipe(self, cmd, room):
         name = label(cmd.get("name"), 16)
         value, timber, price = cmd.get("value"), cmd.get("wood"), cmd.get("credit")
-        check(len(self.g["blueprints"]) < 12, "limit")
+        check(len(self.team["blueprints"]) < 12, "limit")
         check(
             name.casefold()
             not in [
                 s.casefold()
                 for s in [
-                    *self.g["blueprints"],
+                    *self.team["blueprints"],
                     *LAYERS,
                     "chip",
                     "token",
@@ -256,7 +290,7 @@ class Game:
             and value < price + 8 * timber,
             "loss",
         )
-        self.g["blueprints"][name] = {
+        self.team["blueprints"][name] = {
             "value": value,
             "wood": timber,
             "credit": price,
@@ -267,35 +301,35 @@ class Game:
     def craft(self, op, room, name=None):
         if op == "smelt":
             check(room["alloy"] < STOCK_LIMIT, "limit")
-            pay(self.g, room, PRICES[op])
+            pay(self.team, room, PRICES[op])
             room["alloy"] += 1
-            self.g["stats"]["forged"] += 1
+            self.team["stats"]["forged"] += 1
             self.fx("alloy", room, 1)
         elif op == "chips":
-            check(self.g["chips"] <= STOCK_LIMIT - 4, "limit")
-            pay(self.g, room, PRICES[op])
-            self.g["chips"] += 4
+            check(self.team["chips"] <= STOCK_LIMIT - 4, "limit")
+            pay(self.team, room, PRICES[op])
+            self.team["chips"] += 4
             self.fx("chips", room, 4)
         else:
-            check(type(name) is str and name in self.g["blueprints"], "invalid")
-            spec = self.g["blueprints"][name]
+            check(type(name) is str and name in self.team["blueprints"], "invalid")
+            spec = self.team["blueprints"][name]
             current = room["custom"].get(name, 0)
             if op == "make":
                 check(current < STOCK_LIMIT, "limit")
-                pay(self.g, room, spec)
+                pay(self.team, room, spec)
                 room["custom"][name] = current + 1
             else:
                 # Scrapping recovers half the nominal value, less one handling fee.
                 recovery = spec["value"] // 2
                 check(current > 0 and room["credit"] + recovery - 1 <= CAPACITY, "limit")
                 room["credit"] += recovery - 1
-                self.g["stats"]["spent"] += 1
+                self.team["stats"]["spent"] += 1
                 room["custom"][name] = current - 1
 
     def repair(self, u, room):
         check(u["home"] == room["id"] and room_id(*pos(u)) == room["id"], "noBase")
         check(u["hp"] < max_hp(u), "full")
-        pay(self.g, room, PRICES["repair"])
+        pay(self.team, room, PRICES["repair"])
         n = min(40, max_hp(u) - u["hp"])
         u["hp"] += n
         self.fx("mend", u, n)
@@ -306,11 +340,12 @@ class Game:
         if op == "register":
             return self.register(cmd)
         if op == "resume":
-            check(self.g["state"] == "won")
+            check(self.g["state"] == "won" and self.g["mode"] not in BATTLES)
             self.g.update(state="endless", nextWave=None)
             return
         check(self.g["state"] in ("playing", "endless"), "finished")
         if op == "tick":
+            check(self.side == "me", "denied")
             count = cmd.get("count", 1)
             check(integer(count, 1, 48))
             self.advance(count)
@@ -353,7 +388,7 @@ class Game:
                     BLUEPRINTS[u["kind"]]["credit"] - (FULL if u["kind"] in MOBILE else 0)
                 ) // 3
                 room["credit"] = min(CAPACITY, room["credit"] + refund - 1)
-                self.g["stats"]["spent"] += 1
+                self.team["stats"]["spent"] += 1
                 self.remove(u)
             elif op == "smelt":
                 check(u["kind"] == "forge", "wrongKind")
@@ -363,7 +398,10 @@ class Game:
             elif op == "attack":
                 key = cmd.get("target")
                 check(type(key) is str and key in self.units, "missing")
-                self.attack(u, self.units[key])
+                target = self.units[key]
+                if self.g["mode"] in BATTLES and target["side"] != self.side:
+                    check(pos(target) in sight(self.g, self.side), "missing")
+                self.attack(u, target)
             elif op == "order":
                 self.order(cmd, u, room)
             else:
@@ -379,6 +417,12 @@ class Game:
             u.update(order={"action": "home"}, path=[], status="home")
             return
         p = self.coords(cmd)
+        if action == "assault":
+            check(u["kind"] == "guard" and self.g["mode"] in BATTLES, "capability")
+            check(u["fuel"] >= 2, "reserve")
+            # A ground order, never a lock on an unseen or moving opponent.
+            u.update(order={"action": action, "x": p[0], "y": p[1]}, path=[], status=action)
+            return
         if action == "move":
             check(p not in self.blocks, "occupied")
             goals = {p}
@@ -403,7 +447,7 @@ class Game:
             site not in self.tiles
             and (
                 not occupant
-                or (occupant["side"] == "me" and occupant["kind"] in ("guard", "worker"))
+                or (occupant["side"] == self.side and occupant["kind"] in ("guard", "worker"))
             ),
             "occupied",
         )
@@ -411,7 +455,7 @@ class Game:
             u
             for u in self.units.values()
             if u["kind"] == "guard"
-            and u["side"] == "me"
+            and u["side"] == self.side
             and dist(pos(u), site) <= 2
             and (cmd.get("id") is None or u["id"] == cmd["id"])
         ]
@@ -429,14 +473,14 @@ class Game:
                 None,
             )
             check(landing is not None, "siteBlocked")
-        check(len(self.units) < 130, "limit")
-        pay(self.g, source, PRICES["expand"])
+        self.check_space()
+        pay(self.team, source, PRICES["expand"])
         if occupant:
             self.relocate(occupant, landing)
             occupant.update(path=[], status="ready")
         u = self.add("core", site, room["id"])
         room.update(core=u["id"], credit=80)
-        self.g["stats"]["spent"] -= 80
+        self.team["stats"]["spent"] -= 80
         surveyor.update(home=room["id"], order=None, path=[], mode="static", status="ready")
         self.event("settled", 0, u)
         return u["id"]
@@ -478,10 +522,10 @@ class Game:
         check(inside(dest, self.radius) and dist(pos(u), dest) == 1, "outside")
         check(dest not in self.fixed, "noPath")
         check(dest not in self.blocks, "trafficWait")
-        if u["side"] == "me":
+        if u["side"] != "wild":
             check(u["fuel"] > 0, "reserve")
             u["fuel"] -= 1
-            self.g["stats"]["spent"] += 1
+            self.team["stats"]["spent"] += 1
         self.relocate(u, dest)
         u.update(path=path[1:], status=status)
 
@@ -495,11 +539,11 @@ class Game:
             u["cargo"] -= accepted
             if u["fuel"]:
                 u["fuel"] -= 1
-                self.g["stats"]["spent"] += 1
+                self.team["stats"]["spent"] += 1
             elif room["credit"]:
                 # An empty wallet can still unload, including the first credit shipment.
-                pay(self.g, room, {"credit": 1})
-            self.g["stats"]["income" if name == "credit" else "timber"] += accepted
+                pay(self.team, room, {"credit": 1})
+            self.team["stats"]["income" if name == "credit" else "timber"] += accepted
             self.fx(name, room, accepted)
             if not u["cargo"]:
                 u["material"] = ""
@@ -601,32 +645,35 @@ class Game:
                 cargo=amount, material=name, fuel=u["fuel"] - 2, status=op, path=[], gather=None
             )
             tile["stock"] -= amount
-            self.g["stats"]["spent"] += 2
+            self.team["stats"]["spent"] += 2
             self.fx("harvest", tile, amount, u)
 
     def attack(self, u, target):
         # This boundary is shared by player orders, cards and raiders. A wall
         # has exactly the same allegiance and death rules as a mobile unit.
         check(u["side"] != target["side"], "friendly")
+        check(u["side"] in (self.side, "wild"), "denied")
         kind = u["kind"]
         check(kind in ("tower", "guard", "raider"), "capability")
         check(u["id"] in self.units and target["id"] in self.units, "missing")
         check(dist(pos(u), pos(target)) <= BLUEPRINTS[kind]["range"], "tooFar")
         check(not u["cool"], "busy")
         if kind == "tower":
-            pay(self.g, self.room(u["home"]), {"credit": 2})
+            pay(self.team, self.room(u["home"]), {"credit": 2})
         elif kind == "guard":
             check(u["fuel"] >= 2, "reserve")
             u["fuel"] -= 2
-            self.g["stats"]["spent"] += 2
+            self.team["stats"]["spent"] += 2
         damage = {"tower": 16, "raider": 8, "guard": 12}[kind]
         u.update(cool=2, status="fire", path=[])
         target["hp"] -= damage
         self.fx("shot" if u["side"] == "me" else "hit", u, damage, target)
         if target["hp"] <= 0:
-            if target["side"] != "me":
-                self.g["stats"]["kills"] += 1
+            if u["side"] != "wild":
+                self.team["stats"]["kills"] += 1
             self.event("fallen", target["kind"], target)
+            if self.g["mode"] in BATTLES:
+                self.event("fallen", target["kind"], target, side=target["side"])
             self.remove(target)
 
     def raiders(self):
@@ -706,6 +753,56 @@ class Game:
         else:
             u.update(status="watching", path=[])
 
+    def assault(self, u, room, goal):
+        """A deliberate sortie can spend its return reserve. Normal tow still applies."""
+        if u["cool"]:
+            return
+        if u["fuel"] < 2:
+            u["order"] = {"action": "home"}
+            return self.home(u, room)
+        reach = BLUEPRINTS["guard"]["range"]
+        targets = [
+            v
+            for v in self.units.values()
+            if v["side"] != u["side"] and dist(pos(u), pos(v)) <= reach
+        ]
+        if targets:
+            enemy = min(
+                targets,
+                key=lambda v: (
+                    pos(v) != goal,
+                    v["kind"] not in ("guard", "tower"),
+                    v["hp"],
+                    int(v["id"]),
+                ),
+            )
+            return self.attack(u, enemy)
+        # Stop at firing range of the designated point, including a wall or a core.
+        cells = {
+            (goal[0] + x, goal[1] + y)
+            for x in range(-reach, reach + 1)
+            for y in range(-reach, reach + 1)
+            if abs(x) + abs(y) <= reach
+        }
+        path = self.path(u, cells)
+        if path is None:
+            # A closed defensive line must be breached instead of walking through it.
+            obstacles = [
+                v
+                for v in self.units.values()
+                if v["side"] != u["side"] and dist(pos(u), pos(v)) <= BLUEPRINTS["guard"]["sight"]
+            ]
+            for obstacle in sorted(obstacles, key=lambda v: dist(pos(u), pos(v))):
+                path = self.path(u, set(neighbors(pos(obstacle))))
+                if path:
+                    break
+            if not path:
+                raise Invalid("noPath")
+        if path:
+            self.move(u, path, "assault")
+        else:
+            u.update(status="watching", path=[])
+
     def act(self, u):
         room = self.room(u["home"])
         owner = self.units[room["core"]]
@@ -714,6 +811,8 @@ class Game:
             op = order["action"]
             if op == "home":
                 return self.home(u, room)
+            if op == "assault":
+                return self.assault(u, room, pos(order))
             if op == "move":
                 if pos(u) == pos(
                     order
@@ -765,7 +864,7 @@ class Game:
                 "lowAlloy": room["alloy"] < n,
             }[name]
 
-        row, trace = decide(u, owner, self.g["library"], query)
+        row, trace = decide(u, owner, self.team["library"], query)
         op = row["do"]
         u["trace"] = trace
         if op == "home":
@@ -785,6 +884,8 @@ class Game:
 
     def achievements(self):
         g = self.g
+        if g["mode"] in BATTLES:
+            return
         base = g["rooms"]["0,0"]
         kinds = {u["kind"] for u in self.units.values() if u["home"] == "0,0"}
         enough = g["mode"] != "frontier" or sum(bool(r["core"]) for r in g["rooms"].values()) >= 2
@@ -835,15 +936,25 @@ class Game:
                 tile["stock"] = min(NODE_MAX[kind], tile["stock"] + 1)
         if g["nextWave"] and g["tick"] >= g["nextWave"]:
             self.raiders()
-        for u in list(self.units.values()):
-            if u["id"] not in self.units or g["state"] == "lost":
+        if g["mode"] == "rival":
+            rival.manage(self.other)
+        actors = list(self.units.values())
+        if self.other:
+            # Alternate initiative in contests for a cell, a resource or a last shot.
+            first = "opponent" if g["tick"] % 2 == 0 else "me"
+            actors.sort(key=lambda u: u["side"] != first)
+        for u in actors:
+            if g["state"] in ("won", "lost"):
+                break
+            if u["id"] not in self.units:
                 continue
             u["cool"] = max(0, u["cool"] - 1)
             try:
                 if u["side"] == "wild":
                     self.raid(u)
                 elif u["kind"] in OPS:
-                    self.act(u)
+                    controller = self if u["side"] == self.side else self.other
+                    controller.act(u)
             except Invalid as e:
                 u.update(status=str(e), path=[], trace=[])
         self.achievements()

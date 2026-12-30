@@ -3,7 +3,7 @@ export type Cell = [number, number]
 export type TileKind = 'tree' | 'crystal' | 'rock' | 'water'
 export type Kind = 'worker' | 'tower' | 'wall' | 'forge' | 'guard' | 'beacon' | 'core' | 'raider'
 export type Sprite = Kind | TileKind | 'logger' | 'chip' | 'alloy' | 'wood' | 'token' | 'credit' | 'site'
-export type Mode = 'tutorial' | 'frontier' | 'peaceful'
+export type Mode = 'tutorial' | 'frontier' | 'peaceful' | 'rival' | 'duel'
 export type Status = 'playing' | 'won' | 'lost' | 'endless'
 export type Price = { credit: number; wood?: number; alloy?: number }
 export type CardRule = { when: string; n: number; do: string; recipe?: string }
@@ -12,7 +12,7 @@ export type Tile = Point & { kind: TileKind; stock: number }
 export type Unit = Point & {
   id: string
   kind: Kind
-  side: 'wild' | 'me'
+  side: 'wild' | 'me' | 'enemy'
   home: string
   hp: number
   fuel: number
@@ -31,6 +31,7 @@ export type Room = Point & {
   cx: number
   cy: number
   core: string | null
+  enemy?: boolean
   credit: number
   wood: number
   alloy: number
@@ -42,6 +43,8 @@ export type World = {
   mode: Mode
   state: Status
   radius: number
+  capital?: string
+  enemyCapital?: string
   rooms: Record<string, Room>
   units: Record<string, Unit>
   tiles: Tile[]
@@ -84,7 +87,14 @@ export type Data = {
   away: boolean
   awayMax: number
   result?: string | number
-  lan?: { active: boolean; guest?: boolean; url?: string; code?: string | null; joined?: boolean }
+  lan?: {
+    active: boolean
+    internet?: boolean
+    guest?: boolean
+    url?: string
+    code?: string | null
+    joined?: boolean
+  }
   host?: Host
   version: string
 }
@@ -106,7 +116,7 @@ export const roomName = (room: Room) => String.fromCharCode(66 + region(room.cx)
 
 export function placeError(g: World, kind: Kind, p: Point, occupied: boolean, seen: boolean) {
   const r = g.rooms[roomOf(p)]
-  if (!r?.core) return 'noBase'
+  if (!r?.core || r.enemy) return 'noBase'
   if (occupied) return 'occupied'
   if (!seen && g.mode !== 'tutorial') return 'fog'
   if ((kind === 'worker' || kind === 'guard') && distance(p, r) > 3) return 'nearBase'

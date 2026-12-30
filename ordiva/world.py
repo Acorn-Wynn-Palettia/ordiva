@@ -34,8 +34,35 @@ PRICES = {
     "expand": {"credit": 125, "wood": 6, "alloy": 2},
 }
 STEPS = ((1, 0), (0, 1), (-1, 0), (0, -1))
-MODES = ("tutorial", "frontier", "peaceful")
+BATTLES = ("duel", "rival")
+CAPITALS = {"me": "-1,0", "opponent": "1,0"}
+MODES = ("tutorial", "frontier", "peaceful", *BATTLES)
 LESSONS = ("income", "timber", "tower", "forge", "alloy", "recipe", "beacon", "battle")
+
+
+def account(g, side):
+    """The original world fields are the host account, including in older saves."""
+    return g if side == "me" else g["opponent"]
+
+
+def capital(g, side):
+    return CAPITALS[side] if g["mode"] in BATTLES else "0,0"
+
+
+def sight(g, side):
+    """Current sensor footprint. Exploration is its history, never live intelligence."""
+    radius = g["radius"]
+    result = set()
+    for u in g["units"].values():
+        if u["side"] != side:
+            continue
+        x, y = pos(u)
+        r = BLUEPRINTS[u["kind"]]["sight"]
+        for i in range(max(-radius, x - r), min(radius, x + r) + 1):
+            dy = r - abs(i - x)
+            for j in range(max(-radius, y - dy), min(radius, y + dy) + 1):
+                result.add((i, j))
+    return result
 
 
 def region(x):
@@ -232,6 +259,33 @@ def fresh(mode="tutorial", seed=1, library=None):
                 "alloy": 0,
                 "custom": {},
             }
+    if mode in BATTLES:
+        # Both starting economies get the same approaches rotated through 180°.
+        # The middle island is unclaimed. All factions draw from one stock per tile.
+        west, east = (g["rooms"][rid] for rid in CAPITALS.values())
+        east.update(x=-west["x"], y=-west["y"])
+        g["tiles"] = [t for t in g["tiles"] if room_id(*pos(t)) != east["id"]]
+        g["tiles"].extend(
+            [
+                {**t, "x": -t["x"], "y": -t["y"]}
+                for t in g["tiles"]
+                if room_id(*pos(t)) == west["id"]
+            ]
+        )
+        g["version"] = 2
+        g["opponent"] = {
+            "chips": g["chips"],
+            "stats": g["stats"].copy(),
+            "blueprints": {},
+            "seen": [],
+            "log": [],
+            "library": PRESETS.copy(),
+        }
+        for side, rid in CAPITALS.items():
+            base = g["rooms"][rid]
+            core = add_unit(g, "core", *pos(base), rid, side=side)
+            base.update(core=core["id"], credit=395)
+        return g
     base = g["rooms"]["0,0"]
     core = add_unit(g, "core", base["x"], base["y"], base["id"])
     base.update(core=core["id"], credit=285 if span == 0 else 395)

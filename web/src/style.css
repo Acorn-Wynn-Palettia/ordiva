@@ -2150,3 +2150,21 @@ section p {
     flex-basis: 100%;
   }
 }
+
+.network input,
+.coop select {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+}
+.coop,
+.network {
+  overflow-wrap: anywhere;
+}
+.region.hostile small {
+  background: #aa382e;
+  color: #fff;
+}
+.region.hostile {
+  border-color: #c94837;
+}

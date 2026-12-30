@@ -45,7 +45,9 @@ def exercise(p, out, slot):
     for _ in range(3):
         click("Game speed")
     run_until("() => +document.querySelector('[data-item=wood] b').textContent>=8")
-    build("forge", 0, 2, "foundry")
+    # At 8× a pause may land on different ticks. (0, 2) is on the logger's
+    # route in seed 3. Keep the foundry off that route without relaxing occupancy.
+    build("forge", -3, 2, "foundry")
     run_until("""() => +document.querySelector('[data-item=alloy] b').textContent>=3 &&
       +document.querySelector('[data-item=wood] b').textContent>=14""")
     click("Materials lab")

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   AlertCircle,
@@ -39,6 +39,7 @@ import { Icon, Tool, Context, Cost, cardName, useUI } from './ui'
 import { translator, type Lang } from './i18n'
 import {
   available,
+  distance,
   movable,
   keyOf,
   roomName,
@@ -98,7 +99,7 @@ function App() {
   const [selected, pick] = useState<string | Point>(),
     [hover, setHover] = useState<Point>()
   const [build, setBuild] = useState<Build & { tool: ToolName }>(),
-    [order, setOrder] = useState<string>()
+    [order, setOrder] = useState<{ id: string; assault: boolean }>()
   const [cardTarget, setCardTarget] = useState<{ id?: string; port: number; recipe?: string }>({
     port: 0,
   })
@@ -119,7 +120,8 @@ function App() {
   const palette = g?.mode === 'tutorial' ? tools : freeTools
   const finished = g?.state === 'lost' || g?.state === 'won'
   const guest = !!d?.lan?.guest
-  const running = !guest && playing && !modal && !finished
+  const waiting = g?.mode === 'duel' && !guest && !d?.lan?.joined && !finished
+  const running = !guest && !waiting && playing && !modal && !finished
   const soundOn = useRef(sfx)
   soundOn.current = sfx
   const langNow = useRef(lang)
@@ -138,6 +140,8 @@ function App() {
             data = await play({ op: 'wake', rev: data.rev })
             if (data.result) notify(translator(langNow.current)('caught', data.result))
           }
+          if (cmd.op === 'read') focusRoom(data.world.capital || '0,0')
+          if (data.world.mode === 'duel' && !data.lan?.joined) setPlaying(false)
           revision.current = data.rev
           setData(data)
           if (data.world.state === 'won' || data.world.state === 'lost') {
@@ -162,17 +166,26 @@ function App() {
             pick(undefined)
             setBuild(undefined)
             setOrder(undefined)
-            focusRoom('0,0')
             const latest = await play({ op: 'read' }).catch(() => undefined)
             if (latest) {
+              focusRoom(latest.world.capital || '0,0')
+              resetCam((n) => n + 1)
               revision.current = latest.rev
               setData(latest)
             }
           }
-          if (cmd.op === 'read' || key === 'invite' || key === 'disconnected' || key === 'saveError') {
+          if (key === 'awaitGuest') setPlaying(false)
+          if (
+            cmd.op === 'read' ||
+            key === 'invite' ||
+            key === 'duelInvite' ||
+            key === 'lanGone' ||
+            key === 'disconnected' ||
+            key === 'saveError'
+          ) {
             setPlaying(false)
             setFailure(key === 'disconnected' && cmd.op === 'sync' ? 'lanGone' : key)
-            if (key === 'invite') return
+            if (key === 'invite' || key === 'duelInvite') return
           }
           if (soundOn.current) sound('fail')
           notify(translator(langNow.current)(key), true)
@@ -250,7 +263,8 @@ function App() {
     setHover(undefined)
   }
   function changeZoom(n: number) {
-    zoomTo(Math.min(3.25, Math.max(innerWidth < 740 ? 0.52 : 0.72, n)))
+    const min = g?.mode === 'tutorial' ? (innerWidth < 740 ? 0.52 : 0.72) : 0.42
+    zoomTo(Math.min(3.25, Math.max(min, n)))
   }
   function cancel() {
     pop('')
@@ -265,8 +279,12 @@ function App() {
     pick(p)
     close()
   }
-  function go(r: Room) {
-    focusRoom(r.id)
+  function go(r: Room, offset?: Point) {
+    focusRoom((id) => {
+      if (!offset || !g) return r.id
+      const current = g.rooms[id] || r
+      return g.rooms[roomOf({ x: current.cx + offset.x, y: current.cy + offset.y })]?.id || id
+    })
     center()
     const pinned = typeof selected === 'string' && d?.world.units[selected]
     if (!order && !(pinned && pinned.side === 'me' && movable(pinned))) cancel()
@@ -279,8 +297,14 @@ function App() {
     center()
     close()
   }
-  async function dispatch(u: Unit, r: Room) {
-    const response = await send({ op: 'order', action: 'move', id: u.id, x: r.x, y: r.y })
+  async function dispatch(u: Unit, r: Room, assault = false) {
+    const response = await send({
+      op: 'order',
+      action: assault ? 'assault' : 'move',
+      id: u.id,
+      x: r.x,
+      y: r.y,
+    })
     if (response) {
       locate(u)
       focusRoom(r.id)
@@ -301,7 +325,7 @@ function App() {
       setLayer('nature')
       setSpeed(1)
       center()
-      focusRoom('0,0')
+      focusRoom(data.world.capital || '0,0')
       if (data.world.state === 'playing' || data.world.state === 'endless') close()
     }
   }
@@ -321,6 +345,7 @@ function App() {
   }
   function toggleClock() {
     if (guest) return
+    if (waiting) return open('worlds')
     if (finished) {
       open('outcome')
       return
@@ -328,7 +353,7 @@ function App() {
     pop('')
     setPlaying((p) => !p)
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (
         e.metaKey ||
@@ -343,7 +368,7 @@ function App() {
         e.preventDefault()
         toggleClock()
       }
-      if (!guest && e.code === 'Period' && !running && !finished) void send({ op: 'tick' })
+      if (!guest && !waiting && e.code === 'Period' && !running && !finished) void send({ op: 'tick' })
       if (e.key === 'Escape') cancel()
       if (r && g && g.mode !== 'tutorial' && e.key.startsWith('Arrow')) {
         const step: Record<string, Point> = {
@@ -356,7 +381,7 @@ function App() {
         if (offset) {
           e.preventDefault()
           const neighbor = g.rooms[roomOf({ x: r.cx + offset.x, y: r.cy + offset.y })]
-          if (neighbor) go(neighbor)
+          if (neighbor) go(neighbor, offset)
         }
       }
       if (/^[1-7]$/.test(e.key) && palette[Number(e.key) - 1]) buildWith(palette[Number(e.key) - 1])
@@ -370,9 +395,10 @@ function App() {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   })
-  if (failure === 'invite')
+  if (failure === 'invite' || failure === 'duelInvite')
     return (
       <Join
+        duel={failure === 'duelInvite'}
         t={t}
         lang={lang}
         language={setLang}
@@ -404,12 +430,12 @@ function App() {
       : selected
         ? Object.values(g.units).find((u) => same(u, selected))
         : undefined
-  const cell = unit || (typeof selected === 'object' ? selected : undefined)
+  const cell = unit || (typeof selected === 'object' && g.rooms[roomOf(selected)] ? selected : undefined)
   const room = r,
     data = d,
     world = g
-  const hasInspector = !!cell && !build && !order
-  const orderer = order ? g.units[order] : undefined
+  const orderer = order ? g.units[order.id] : undefined
+  const hasInspector = !!cell && !build && !orderer
   async function selectCell(p: Point) {
     if (popover) {
       pop('')
@@ -426,14 +452,23 @@ function App() {
     }
     if (orderer) {
       const tile = world.tiles.find((o) => same(o, p))
-      const cmd = target
-        ? { op: 'attack', id: orderer.id, target: target.id }
-        : {
-            op: 'order',
-            id: orderer.id,
-            action: tile?.kind === 'tree' ? 'fell' : tile?.kind === 'crystal' ? 'mine' : 'move',
-            ...p,
-          }
+      const assault =
+        order?.assault ||
+        (world.enemyCapital &&
+          orderer.kind === 'guard' &&
+          ((target?.side === 'enemy' &&
+            distance(target, orderer) > (data.rules.plans.guard.range || 0)) ||
+            (!target && world.rooms[roomOf(p)].enemy && same(world.rooms[roomOf(p)], p))))
+      const cmd = assault
+        ? { op: 'order', action: 'assault', id: orderer.id, ...p }
+        : target
+          ? { op: 'attack', id: orderer.id, target: target.id }
+          : {
+              op: 'order',
+              id: orderer.id,
+              action: tile?.kind === 'tree' ? 'fell' : tile?.kind === 'crystal' ? 'mine' : 'move',
+              ...p,
+            }
       if (await send(cmd)) {
         cancel()
         if (movable(orderer)) pick(orderer.id)
@@ -471,7 +506,7 @@ function App() {
       <Icon name={k} size={33} />
       <span>
         <small>{t(k)}</small>
-        <b>{n.toLocaleString(lang)}</b>
+        <b>{r.enemy && k !== 'chip' && k !== 'token' ? '?' : n.toLocaleString(lang)}</b>
       </span>
     </button>
   )
@@ -523,7 +558,7 @@ function App() {
           room={room}
           selected={cell}
           build={build}
-          order={!!order}
+          order={!!orderer}
           layer={layer}
           zoom={zoom}
           reset={reset}
@@ -532,6 +567,7 @@ function App() {
           onCell={selectCell}
           onCancel={cancel}
           onHover={setHover}
+          onRoom={focusRoom}
           onZoom={changeZoom}
           label={t('board')}
         />
@@ -539,7 +575,9 @@ function App() {
           <button className="surface identity" onClick={() => open('worlds')} aria-label={t('worlds')}>
             <img src="./isle.svg" alt="" />
             <span className="brand">Ordiva</span>
-            <span className="worldName">{t(guest ? 'guest' : d.lan?.active ? 'coop' : g.mode)}</span>
+            <span className="worldName">
+              {t(g.mode === 'duel' ? 'duel' : guest ? 'guest' : d.lan?.active ? 'teamPlay' : g.mode)}
+            </span>
             <ChevronDown size={17} strokeWidth={3} />
           </button>
           <div className="surface stock">
@@ -552,7 +590,7 @@ function App() {
               <div className="surface resourceTip">
                 <b>{t(popover)}</b>
                 <p>{t(popover + 'Tip')}</p>
-                {popover === 'chip' && (
+                {popover === 'chip' && room.core && !room.enemy && (
                   <button className="soft" onClick={() => send({ op: 'chips', room: room.id })}>
                     {t('chips')}
                     <Cost price={d.rules.prices.chips} />
@@ -563,7 +601,7 @@ function App() {
           </div>
           <div className="surface clock">
             {guest ? (
-              <b className="guestBadge">{t('guest')}</b>
+              <b className="guestBadge">{t(g.mode === 'duel' ? 'duel' : 'guest')}</b>
             ) : (
               <>
                 <button className="run" aria-label={playLabel} title={playLabel} onClick={toggleClock}>
@@ -577,7 +615,7 @@ function App() {
                   className="step plain"
                   icon={StepForward}
                   label={t('step')}
-                  disabled={playing || finished}
+                  disabled={playing || finished || waiting}
                   onClick={() => send({ op: 'tick' })}
                 />
                 <button
@@ -665,10 +703,10 @@ function App() {
             />
           </div>
         </div>
-        {hover && roomOf(hover) === r.id && (
+        {hover && g.rooms[roomOf(hover)] && (
           <div className="coords">
-            {t('localCoord')} ({local(hover.x)}, {local(hover.y)}) · {t('worldCoord')} ({hover.x},{' '}
-            {hover.y})
+            {roomName(g.rooms[roomOf(hover)])} · {t('localCoord')} ({local(hover.x)}, {local(hover.y)}) ·{' '}
+            {t('worldCoord')} ({hover.x}, {hover.y})
           </div>
         )}
         {layer !== 'nature' && (
@@ -687,7 +725,7 @@ function App() {
             viewed={r.id}
             locate={locate}
             overview={() => open('map')}
-            order={() => setOrder(unit!.id)}
+            order={(assault = false) => setOrder({ id: unit!.id, assault })}
             cards={openCards}
           />
         )}
@@ -734,7 +772,11 @@ function App() {
             ) : (
               <MousePointerClick size={19} />
             )}
-            <b>{t(orderer.kind === 'worker' ? 'orderHint' : 'orderGuard')}</b>
+            <b>
+              {t(
+                order?.assault ? 'assaultHint' : orderer.kind === 'worker' ? 'orderHint' : 'orderGuard'
+              )}
+            </b>
             <Tool className="circle" label={t('cancel')} icon={X} onClick={cancel} />
           </aside>
         )}
@@ -800,11 +842,13 @@ function Mission({
   const a = g.lesson
   const lesson = rules.lessons[a] || 'finished',
     tutorial = g.mode === 'tutorial'
-  const danger = Object.values(g.units).some((u) => u.side === 'wild')
+  const danger = Object.values(g.units).some((u) => u.side !== 'me')
+  const waiting = g.mode === 'duel' && !lan?.guest && !lan?.joined
+  const battle = !!g.capital
   const prep = g.nextWave ? g.nextWave - g.tick : 0
   const wave = t('wave', g.wave, g.target)
   const end = g.state === 'endless'
-  const hasWorker = Object.values(g.units).some((u) => u.kind === 'worker')
+  const hasWorker = Object.values(g.units).some((u) => u.side === 'me' && u.kind === 'worker')
   const task = lesson === 'timber' ? 'logger' : lesson
   const made =
     task === 'logger' &&
@@ -817,7 +861,7 @@ function Mission({
       <button className="questLine" aria-expanded={!collapsed} onClick={() => set(!collapsed)}>
         {tutorial ? <Compass size={18} /> : <MountainSnow size={18} />}
         <span>{t(tutorial ? 'guide' : 'quests')}</span>
-        <b>{tutorial ? Math.min(a + 1, 8) + ' / 8' : free ? t('tick', g.tick) : wave}</b>
+        <b>{tutorial ? Math.min(a + 1, 8) + ' / 8' : free || battle ? t('tick', g.tick) : wave}</b>
         {collapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
       </button>
       {!collapsed && (
@@ -830,24 +874,36 @@ function Mission({
             </div>
           )}
           <h2>
-            {finished ? t(g.state) : end ? t('endless') : tutorial ? t('goal_' + lesson) : t(g.mode)}
+            {finished
+              ? t(battle && g.state === 'won' ? 'battleWon' : g.state)
+              : end
+                ? t('endless')
+                : tutorial
+                  ? t('goal_' + lesson)
+                  : t(g.mode)}
           </h2>
           <p>
-            {t(
-              finished
-                ? g.state === 'won'
-                  ? 'endWin'
-                  : 'endLost'
-                : end
-                  ? 'freeGoal'
-                  : tutorial
-                    ? 'guide_' + lesson
-                    : !hasWorker
-                      ? 'firstWorker'
-                      : free
-                        ? 'freeGoal'
-                        : 'expandGoal'
-            )}
+            {g.capital && g.enemyCapital
+              ? finished
+                ? t(g.state === 'won' ? 'battleWin' : 'battleLost')
+                : waiting
+                  ? t('awaitGuest')
+                  : t('battleGoal', roomName(g.rooms[g.capital]), roomName(g.rooms[g.enemyCapital]))
+              : t(
+                  finished
+                    ? g.state === 'won'
+                      ? 'endWin'
+                      : 'endLost'
+                    : end
+                      ? 'freeGoal'
+                      : tutorial
+                        ? 'guide_' + lesson
+                        : !hasWorker
+                          ? 'firstWorker'
+                          : free
+                            ? 'freeGoal'
+                            : 'expandGoal'
+                )}
           </p>
           {!end && tutorial && lesson === 'alloy' && (
             <span className="row">
@@ -864,6 +920,15 @@ function Mission({
             {finished ? (
               <button className="primary" onClick={() => open('outcome')}>
                 {t('endName')}
+              </button>
+            ) : waiting ? (
+              <button className="primary" onClick={() => open('worlds')}>
+                {t('inviteOpponent')}
+              </button>
+            ) : battle ? (
+              <button className="soft" onClick={() => open('map')}>
+                <Map size={16} />
+                {t('battleMap')}
               </button>
             ) : lan?.guest ? (
               <span className="meta">{t('guestInfo')}</span>
@@ -905,7 +970,7 @@ function Mission({
       {(danger || prep > 0) && !finished && (
         <div className={'warning ' + (danger ? 'danger' : '')}>
           <Flag size={15} />
-          {danger ? t('incoming') : t('nextWave', g.wave + 1, prep)}
+          {danger ? t(battle ? 'spotted' : 'incoming') : t('nextWave', g.wave + 1, prep)}
         </div>
       )}
     </div>

@@ -84,27 +84,28 @@ class Storage:
                 if op in ("lanStart", "lanStop"):
                     if op == "lanStart":
                         check(type(cmd.get("rev")) is int and cmd["rev"] == book["rev"], "stale")
-                        coop.start(cmd.get("ip"), self, Handler, book)
+                        coop.start(cmd, self, Handler, book)
                     else:
                         coop.stop()
                     return {**state(book), "host": self.host.info(spent), "lan": coop.info()}
+                side = "opponent" if guest and coop.duel else "me"
                 if coop.server:
-                    cmd = coop.prepare(book, cmd, guest)
+                    cmd = coop.prepare(book, cmd, guest, side)
                 if op == "sync":
                     if (
                         coop.server
                         and cmd.get("rev") == book["rev"]
-                        and (guest or cmd.get("joined") == bool(coop.seat))
+                        and (guest or cmd.get("joined") == coop.joined)
                     ):
                         return None
                     cmd = {"op": "read"}
-                result = request(book, cmd)
+                result = request(book, cmd, side=side, joined=coop.joined)
                 if op not in ("read", "sync", "export"):
                     data = json.dumps(book, ensure_ascii=False, separators=(",", ":"))
                     db.execute("UPDATE session SET book=? WHERE id=1", (data,))
                     db.commit()
                     if coop.server:
-                        coop.committed(op, book["rev"])
+                        coop.committed(op, book["rev"], side)
                 if guest:
                     return coop.guest_view(result)
                 return {**result, "host": self.host.info(spent), "lan": coop.info()}
@@ -124,20 +125,21 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        connections = (
+            "'self'" if self.server.guest else "'self' https: http://127.0.0.1:* http://localhost:*"
+        )
         self.send_header(
             "Content-Security-Policy",
             "default-src 'self'; frame-ancestors 'none'; "
             "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-            "connect-src 'self' https: http://127.0.0.1:* http://localhost:*; "
+            f"connect-src {connections}; "
             "object-src 'none'; base-uri 'none'",
         )
         self.end_headers()
         self.wfile.write(body)
 
     def valid_host(self):
-        return (
-            self.headers.get("Host") == f"{self.server.server_address[0]}:{self.server.server_port}"
-        )
+        return self.headers.get_all("Host") == [self.server.authority]
 
     def do_GET(self):
         if not self.valid_host():
@@ -157,14 +159,16 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     def do_POST(self):
-        origin = self.headers.get("Origin")
+        origins = self.headers.get_all("Origin")
         if (
             not self.valid_host()
             or self.path not in ("/api/play", "/api/restore")
             or self.server.guest
             and self.path != "/api/play"
-            or origin
-            and origin != "http://" + self.headers["Host"]
+            or (origins or self.server.internet)
+            and origins != [self.server.origin]
+            or self.headers.get("Transfer-Encoding") is not None
+            or len(self.headers.get_all("Content-Length", [])) != 1
             or self.headers.get("X-Ordiva") != "1"
             or self.headers.get_content_type() != "application/json"
         ):
@@ -192,6 +196,7 @@ class Handler(BaseHTTPRequestHandler):
 
 class DesktopServer(ThreadingHTTPServer):
     guest = False
+    internet = False
 
     def server_close(self):
         if hasattr(self, "storage"):
@@ -202,6 +207,8 @@ class DesktopServer(ThreadingHTTPServer):
 
 def create_server(port, path):
     server = DesktopServer(("127.0.0.1", port), Handler)
+    server.authority = f"127.0.0.1:{server.server_port}"
+    server.origin = "http://" + server.authority
     server.storage = Storage(path)
     server.last_seen = time.monotonic()
     return server

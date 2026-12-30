@@ -5,8 +5,10 @@ import json
 from .cards import OPS, PRESETS, Invalid, _unique, check, check_recipes, integer, validate
 from .game import Game
 from .world import (
+    BATTLES,
     BLUEPRINTS,
     CAPACITY,
+    CAPITALS,
     FULL,
     LESSONS,
     MINE,
@@ -14,6 +16,7 @@ from .world import (
     NODE_MAX,
     STOCK_LIMIT,
     WOOD,
+    account,
     fresh,
     inside,
     pos,
@@ -32,9 +35,15 @@ def export_save(book, key):
     data["units"] = {
         uid: {k: v for k, v in u.items() if k not in DISPLAY} for uid, u in world["units"].items()
     }
+    if world["mode"] in BATTLES:
+        team = world["opponent"]
+        data["opponent"] = {
+            **team,
+            "library": {k: c for k, c in team["library"].items() if k not in PRESETS},
+        }
     payload = {
         "format": "ordiva-save",
-        "version": 1,
+        "version": world["version"],
         "world": data,
         "stocks": [t["stock"] for t in world["tiles"]],
         "cards": book["cards"],
@@ -66,7 +75,11 @@ def _unit(sim, uid, u, ids, fields):
     check(1 <= int(uid) <= sim.g["seq"])
     kind, home = u["kind"], u["home"]
     own = kind != "raider"
-    check(u["side"] == ("me" if own else "wild"))
+    if sim.g["mode"] in BATTLES:
+        check(own and u["side"] in CAPITALS)
+    else:
+        check(u["side"] == ("me" if own else "wild"))
+    team = account(sim.g, u["side"] if own else "me")
     check(home in sim.g["rooms"] and integer(u["hp"], 1, BLUEPRINTS[kind]["hp"]))
     point = sim.coords(u)
     check(kind in MOBILE or home == room_id(*point))
@@ -90,7 +103,9 @@ def _unit(sim, uid, u, ids, fields):
         else:
             check(order.keys() == {"action", "x", "y"})
             target = sim.coords(order)
-            if order["action"] != "move":
+            if order["action"] == "assault":
+                check(kind == "guard" and sim.g["mode"] in BATTLES)
+            elif order["action"] != "move":
                 check(
                     kind == "worker"
                     and sim.tiles[target]["kind"]
@@ -99,10 +114,11 @@ def _unit(sim, uid, u, ids, fields):
     check(type(u["cards"]) is list and len(u["cards"]) == 3)
     for port, key in enumerate(u["cards"]):
         if key is not None:
-            card = sim.g["library"][ids[key]]
+            key = ids[u["side"]][key]
+            card = team["library"][key]
             check(kind in OPS and (kind == "core" and port > 0 or card["target"] == kind))
-            check_recipes(card, sim.g["blueprints"])
-            u["cards"][port] = ids[key]
+            check_recipes(card, team["blueprints"])
+            u["cards"][port] = key
     check(u["mode"] == "static" or u["mode"] == "main" and u["cards"][0])
     check(point not in sim.blocks)
     sim.blocks.add(point)
@@ -110,67 +126,21 @@ def _unit(sim, uid, u, ids, fields):
     sim.units[uid] = u
 
 
-def _restore(payload, existing):
-    check(payload.keys() == {"format", "version", "world", "stocks", "cards", "away"})
-    check(payload["format"] == "ordiva-save" and integer(payload["version"], 1, 1))
-    w = payload["world"]
-    g = fresh(w["mode"], w["seed"])
-    check(w.keys() == g.keys() - TRANSIENT)
-    for k in ("version", "radius", "target"):
-        check(type(w[k]) is int and w[k] == g[k])
-    check(type(payload["away"]) is bool and not (payload["away"] and g["mode"] == "tutorial"))
-    check(w["state"] in ("playing", "endless", "won", "lost"))
-    check(integer(w["chips"], 0, STOCK_LIMIT) and integer(w["lesson"], 0, len(LESSONS)))
-    check(w["nextWave"] is None or integer(w["nextWave"], 1, MAX_COUNT))
+def _validate_team(sim, w, tick):
+    g = sim.g
+    check(integer(w["chips"], 0, STOCK_LIMIT))
+    for name, spec in w["blueprints"].items():
+        check(spec.keys() == {"credit", "wood", "value", "owner"})
+        sim.recipe({"name": name, **spec}, g["rooms"][spec["owner"]])
     check(w["stats"].keys() == g["stats"].keys())
-    check(
-        all(
-            integer(n, 0, MAX_COUNT) for n in (w["tick"], w["seq"], w["wave"], *w["stats"].values())
-        )
-    )
+    check(all(integer(n, 0, MAX_COUNT) for n in w["stats"].values()))
     check(type(w["seen"]) is list and len(w["seen"]) <= (2 * g["radius"] + 1) ** 2)
     for s in w["seen"]:
         x, y = map(int, s.split(","))
         check(s == f"{x},{y}" and inside((x, y), g["radius"]))
-    check(type(payload["stocks"]) is list and len(payload["stocks"]) == len(g["tiles"]))
-    for t, n in zip(g["tiles"], payload["stocks"], strict=True):
-        check(integer(n, 0, NODE_MAX.get(t["kind"], 0)))
-        t["stock"] = n
-
-    deck, ids = merge_deck(existing, payload["cards"])
-    g["library"].update(deck)
-    fields = g["units"]["1"].keys() - DISPLAY
-    g["units"].clear()
-    sim = Game(g)
-    for name, spec in w["blueprints"].items():
-        check(spec.keys() == {"credit", "wood", "value", "owner"})
-        sim.recipe({"name": name, **spec}, g["rooms"][spec["owner"]])
-    check(w["rooms"].keys() == g["rooms"].keys())
-    for rid, r in w["rooms"].items():
-        base = g["rooms"][rid]
-        check(r.keys() == base.keys())
-        for k in ("id", "cx", "cy", "x", "y"):
-            check(type(r[k]) is type(base[k]) and r[k] == base[k])
-        check(integer(r["credit"], 0, CAPACITY))
-        check(r["custom"].keys() <= g["blueprints"].keys())
-        check(
-            all(integer(n, 0, STOCK_LIMIT) for n in (r["wood"], r["alloy"], *r["custom"].values()))
-        )
-    g["seq"] = w["seq"]
-    check(len(w["units"]) <= 160)
-    for uid, u in w["units"].items():
-        _unit(sim, uid, u, ids, fields)
-        if u["kind"] == "core":
-            room = w["rooms"][u["home"]]
-            check(room["core"] == uid and pos(room) == pos(u))
-    for rid, r in w["rooms"].items():
-        if r["core"] is not None:
-            core = sim.units[r["core"]]
-            check(core["kind"] == "core" and core["home"] == rid)
-    check((w["rooms"]["0,0"]["core"] is None) == (w["state"] == "lost"))
     check(type(w["log"]) is list and len(w["log"]) <= 48)
     for e in w["log"]:
-        check(e.keys() == {"code", "tick", "n", "pos"} and integer(e["tick"], 0, w["tick"]))
+        check(e.keys() == {"code", "tick", "n", "pos"} and integer(e["tick"], 0, tick))
         check(
             e["code"]
             in ("built", "loaded", "unloaded", "defined", "settled", "fallen", "invasion", "won")
@@ -187,6 +157,86 @@ def _restore(payload, existing):
             and len(p) == 2
             and all(integer(n, -g["radius"], g["radius"]) for n in p)
         )
+
+
+def _restore(payload, existing):
+    check(payload.keys() == {"format", "version", "world", "stocks", "cards", "away"})
+    check(payload["format"] == "ordiva-save" and integer(payload["version"], 1, 2))
+    w = payload["world"]
+    g = fresh(w["mode"], w["seed"])
+    check(w.keys() == g.keys() - TRANSIENT and payload["version"] == g["version"])
+    battle = g["mode"] in BATTLES
+    if battle:
+        check(w["opponent"].keys() == g["opponent"].keys())
+        check(w["nextWave"] is None and w["wave"] == 0 and w["state"] != "endless")
+    for k in ("version", "radius", "target"):
+        check(type(w[k]) is int and w[k] == g[k])
+    check(
+        type(payload["away"]) is bool
+        and not (payload["away"] and g["mode"] in ("tutorial", "duel"))
+    )
+    check(w["state"] in ("playing", "endless", "won", "lost"))
+    check(integer(w["lesson"], 0, len(LESSONS)))
+    check(w["nextWave"] is None or integer(w["nextWave"], 1, MAX_COUNT))
+    check(all(integer(w[k], 0, MAX_COUNT) for k in ("tick", "seq", "wave")))
+    check(type(payload["stocks"]) is list and len(payload["stocks"]) == len(g["tiles"]))
+    for t, n in zip(g["tiles"], payload["stocks"], strict=True):
+        check(integer(n, 0, NODE_MAX.get(t["kind"], 0)))
+        t["stock"] = n
+
+    deck, host_ids = merge_deck(existing, payload["cards"])
+    ids = {"me": host_ids}
+    if battle:
+        guest_deck, ids["opponent"] = merge_deck({}, w["opponent"]["library"])
+        w["opponent"]["library"] = {**PRESETS, **guest_deck}
+        g["opponent"]["library"] = w["opponent"]["library"]
+    g["library"].update(deck)
+    fields = g["units"]["1"].keys() - DISPLAY
+    g["units"].clear()
+    sim = Game(g)
+    for side in ids:
+        controller = sim if side == "me" else sim.other
+        _validate_team(controller, account(w, side), w["tick"])
+    check(w["rooms"].keys() == g["rooms"].keys())
+    for rid, r in w["rooms"].items():
+        base = g["rooms"][rid]
+        check(r.keys() == base.keys())
+        for k in ("id", "cx", "cy", "x", "y"):
+            check(type(r[k]) is type(base[k]) and r[k] == base[k])
+        check(integer(r["credit"], 0, CAPACITY))
+        if r["core"] is not None:
+            side = w["units"][r["core"]]["side"]
+            check(r["custom"].keys() <= account(g, side)["blueprints"].keys())
+        else:
+            check(not r["custom"] and not any(r[k] for k in ("credit", "wood", "alloy")))
+        check(
+            all(integer(n, 0, STOCK_LIMIT) for n in (r["wood"], r["alloy"], *r["custom"].values()))
+        )
+    g["seq"] = w["seq"]
+    check(len(w["units"]) <= 160)
+    for uid, u in w["units"].items():
+        _unit(sim, uid, u, ids, fields)
+        if u["kind"] == "core":
+            room = w["rooms"][u["home"]]
+            check(room["core"] == uid and pos(room) == pos(u))
+    for rid, r in w["rooms"].items():
+        if r["core"] is not None:
+            core = sim.units[r["core"]]
+            check(core["kind"] == "core" and core["home"] == rid)
+    if battle:
+        for side, rid in CAPITALS.items():
+            uid = w["rooms"][rid]["core"]
+            check((uid is None) == (w["state"] == ("lost" if side == "me" else "won")))
+            check(not uid or sim.units[uid]["side"] == side)
+            check(sum(u["side"] == side for u in sim.units.values()) <= 65)
+        for u in sim.units.values():
+            home = w["rooms"][u["home"]]["core"]
+            if home:
+                check(sim.units[home]["side"] == u["side"])
+            else:
+                check(u["home"] == CAPITALS[u["side"]])
+    else:
+        check((w["rooms"]["0,0"]["core"] is None) == (w["state"] == "lost"))
     g.update(w)
     Game(g).observe()
     return g, deck, payload["away"]

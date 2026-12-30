@@ -7,6 +7,7 @@ import os
 import platform
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import sysconfig
@@ -80,6 +81,12 @@ def native(target):
     if target != platform.system().lower() or platform.machine().lower() not in ("x86_64", "amd64"):
         raise SystemExit("Build on a matching x86-64 host. Cross-compilation is not supported.")
     options = ["--windowed"] if target == "windows" else []
+    # Managed Python distributions can require a public CA distrust list
+    # alongside ssl.py even for a server context. Preserve that runtime policy
+    # when freezing. Never collect the host's TLS certificate or private key.
+    policy = Path(ssl.__file__).with_name("codex-rejected-cas.pem")
+    if policy.is_file():
+        options.extend(["--add-data", f"{policy}:."])
     run(
         sys.executable,
         "-m",
