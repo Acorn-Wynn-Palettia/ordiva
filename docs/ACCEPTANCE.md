@@ -22,6 +22,8 @@ Linux x86-64、Python 3.12.14、Node.js 24、Playwright 1.62 与系统 Chromium�
 
 ## 远端证据与限制
 
+[首次远端运行](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/runs/52688762711)中 Linux 和 Windows 通过真实打包程序的完整浏览器测试，Web 文件入口超时。随后[诊断运行](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/runs/52689187050)把故障定位到工作线程装载。单文件版改用独立内嵌模块，将存档读写放回页面。在本机 HTTP 下实测单步和重新载入，再以新提交的文件 URL 测试判定是否可发布。
+
 工作流按提交运行，三个目标均从解压后的成品启动 Chromium 黑盒测试。Windows 与 Web 文件入口以相应工作流的实际结果为准。请在 [Actions](https://github.com/Acorn-Wynn-Palettia/ordiva/actions) 核对分支、标签、提交号和运行日志，不用其他分支的检查结果代替。
 
 未在实体 Windows、触屏设备、Safari 或 Firefox 验收。默认浏览器自动弹出、签名及商店安装不在自动测试范围内。未调用真实主机模型、付费接口或本地权重，未发生模型扣费。没有多人联机实现。详细缺口见 [TODO](../TODO.md)。

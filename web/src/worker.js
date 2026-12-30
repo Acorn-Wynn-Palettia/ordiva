@@ -14,18 +14,12 @@ function memoryFiles(files) {
     const type = name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream'
     return new Response(read(name), { headers: { 'Content-Type': type } })
   }
-  return (name) => URL.createObjectURL(new Blob([read(name)], { type: 'text/javascript' }))
+  return (name) => 'data:text/javascript;base64,' + files[name]
 }
 
-function done(req) {
-  return new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
-  })
-}
 let stage = 'loader'
-async function startup() {
-  const embedded = self.ordivaFiles ? memoryFiles(self.ordivaFiles) : null
+async function startup(files) {
+  const embedded = files ? memoryFiles(files) : null
   const { loadPyodide } = await import(embedded ? embedded('pyodide.mjs') : './pyodide.mjs')
   const config = embedded
     ? {
@@ -33,10 +27,6 @@ async function startup() {
         createPyodideModule: (await import(embedded('pyodide.asm.mjs'))).default,
       }
     : { indexURL: new URL('./', self.location.href).href }
-  stage = 'storage'
-  const dbReq = indexedDB.open('ordiva-islands', 1)
-  dbReq.onupgradeneeded = () => dbReq.result.createObjectStore('session')
-  const db = await done(dbReq)
   stage = 'python'
   const [py, modules] = await Promise.all([
     loadPyodide(config),
@@ -49,27 +39,26 @@ async function startup() {
   }
   py.runPython('from ordiva.session import apply')
   stage = 'play'
-  return { db, apply: py.globals.get('apply') }
+  return py.globals.get('apply')
 }
-const started = startup()
-self.onmessage = async ({ data: { id, cmd } }) => {
+let started
+self.onmessage = async ({ data: { id, cmd, raw, files } }) => {
   try {
-    const { db, apply } = await started
-    // IndexedDB serializes read-modify-write even across tabs. Keep the
-    // interpreter call synchronous inside the transaction's active task.
-    const txn = db.transaction('session', 'readwrite')
-    const store = txn.objectStore('session')
-    const raw = await done(store.get('world'))
+    started ??= startup(files)
+    const apply = await started
     const out = JSON.parse(apply(raw || '', JSON.stringify(cmd)))
-    if (out.next) store.put(JSON.stringify(out.next), 'world')
-    txn.oncomplete = () => self.postMessage({ id, result: out.data, error: out.error })
-    txn.onabort = () => self.postMessage({ id, error: 'saveError' })
+    self.postMessage({
+      id,
+      result: out.data,
+      next: out.next ? JSON.stringify(out.next) : null,
+      error: out.error,
+    })
   } catch (e) {
     console.error(
       'Ordiva runtime',
       stage,
       e.name,
-      stage === 'play' ? '' : String(e.message).slice(0, 160)
+      stage === 'play' ? '' : String(e.message).slice(0, 150)
     )
     self.postMessage({ id, error: 'saveError' })
   }

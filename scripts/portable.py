@@ -26,12 +26,13 @@ def portable(output):
     files = {
         p.name: encode(p) for p in sorted((DIST / "python").iterdir()) if p.name != "worker.js"
     }
-    bootstrap = "self.ordivaFiles=" + json.dumps(files, separators=(",", ":")) + ";\n"
-    script = bootstrap + (DIST / "python" / "worker.js").read_text(encoding="utf-8")
+    script = (DIST / "python" / "worker.js").read_text(encoding="utf-8")
     if "</script" in js.lower() or "</script" in script.lower():
         raise RuntimeError("Unexpected script delimiter in build")
     scripts = (
-        '<script type="text/plain" id="local-interpreter">'
+        '<script type="application/json" id="runtime-files">'
+        + json.dumps(files, separators=(",", ":"))
+        + '</script><script type="text/plain" id="local-interpreter">'
         + script
         + '</script><script type="module">'
         + js
