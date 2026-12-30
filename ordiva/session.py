@@ -112,11 +112,7 @@ def request(book, cmd, now=None):
             elapsed = min(max(0, now - book["savedAt"][key]), AWAY_MAX)
             sim = Game(g)
             before = g["tick"]
-            for _ in range(elapsed):
-                if g["state"] not in ("playing", "endless"):
-                    break
-                sim.step()
-            sim.observe()
+            sim.advance(elapsed)
             result = g["tick"] - before
         else:
             result = Game(g).run(cmd)

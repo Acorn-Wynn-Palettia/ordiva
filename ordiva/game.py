@@ -306,10 +306,7 @@ class Game:
         if op == "tick":
             count = cmd.get("count", 1)
             check(integer(count, 1, 48))
-            for _ in range(count):
-                self.step()
-                if self.g["state"] in ("won", "lost"):
-                    break
+            self.advance(count)
         elif op == "build":
             return self.build(cmd)
         elif op == "lesson":
@@ -729,6 +726,17 @@ class Game:
             g["state"] = "won"
             self.event("won")
 
+    def advance(self, count):
+        """Batch the transport only. Preserve per-tick discovery and end checks."""
+        effects = []
+        for _ in range(count):
+            if self.g["state"] in ("won", "lost"):
+                break
+            self.step()
+            self.observe()
+            effects.extend(self.g["effects"])
+        self.g["effects"] = effects[-32:]
+
     def step(self):
         g = self.g
         g["tick"] += 1
@@ -757,6 +765,7 @@ class Game:
     def run(self, cmd):
         self.g["effects"] = []
         answer = self.command(cmd)
-        self.observe()
+        if cmd["op"] != "tick":
+            self.observe()
         self.achievements()
         return answer

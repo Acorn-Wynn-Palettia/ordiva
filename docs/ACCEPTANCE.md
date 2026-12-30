@@ -8,12 +8,13 @@ Linux x86-64、Python 3.12.14、Node.js 24、Playwright 1.62 与系统 Chromium�
 
 | 范围 | 实际结果 |
 | --- | --- |
-| 规则与存储 | `python -m unittest discover -s tests` 共 19 项通过。覆盖坐标换算、路径、返程留资、友方免伤、敌方破墙、采运、完整胜负、卡片端口、非法导入、配方折损、并发存档和接口来源约束 |
+| 规则与存储 | `python -m unittest discover -s tests` 共 21 项通过。覆盖坐标换算、路径、批量与逐刻推进的一致性、途中探索、终局停止、返程留资、友方免伤、敌方破墙、采运、完整胜负、卡片端口、非法导入、配方折损、并发存档和接口来源约束 |
 | 开局回归 | 教程和拓荒各 100 个种子，每局 145 刻。初测有 6 个拓荒开局收入过低。修正近矿可达性与绕行目标记忆后，200 局均运回至少 128 晶币和一批木材，基地库存与采运机行动金为正。有限样本未覆盖人为完全封路 |
 | 拓荒 | 用实际建造、移动、勘测与开拓命令运行种子 3，最终版本第 577 刻结束，双基地存活，四波共击毁 14 台敌机。另测无人防守时主基地失守 |
-| Linux 发行包 | 解压后两次启动实际打包程序，验证主页、脚本、推进与重读。另以全新目录通过浏览器控件完成教学，末次第 193 刻获胜，实际击毁 6 台敌机 |
-| 单文件 Web | 用回环 HTTP 提供完整的 `Ordiva.html`，内嵌解释器直接运行同一 Python 引擎，末次第 193 刻获胜。云端系统 Chromium 禁止 `file://` 导航，返回 `ERR_BLOCKED_BY_ADMINISTRATOR`，文件入口由独立 CI 检查 |
+| Linux 发行包 | 解压后两次启动实际打包程序，验证主页、脚本、推进与重读。另以全新目录通过浏览器控件完成教学，调整时钟后第 209 刻获胜，实际击毁 6 台敌机 |
+| 单文件 Web | 用回环 HTTP 提供完整的 `Ordiva.html`，内嵌解释器直接运行同一 Python 引擎，调整时钟后第 213 刻获胜。另以两个窗口操作同一存档，旧修订被拒，刷新到新状态后可继续推进。云端系统 Chromium 禁止 `file://` 导航，返回 `ERR_BLOCKED_BY_ADMINISTRATOR`，文件入口由独立 CI 检查 |
 | 实际界面 | Linux 与 Web 均通过首批采运、伐木、设防、冶炼、配方注册与生产回收、信标、胜利后继续、刷新读档、导入、编辑、装载扣 2 芯片、跨局卡库、空卡开局、九房地图、逐步跳过和语言切换。无未捕获页面异常或第三方请求。另在 390×844 中文视口选中伐木机并完成放置 |
+| 前台计时 | 云端 Chromium 在 1440×900、单岛、8 倍速开启动效时，原先平均每 321 毫秒推进一刻，两次未在 9 秒内等到首波。调整时钟与背景绘制后，23 次请求短测推进 33 刻，约每 93 毫秒一刻，原超时断言保留并通过。该值受机器负载影响 |
 | 工程检查 | TypeScript 严格检查、锁文件干净安装、生产构建、Ruff、actionlint、Git 差异检查。此次 npm audit 返回零条已知漏洞 |
 
 ## 可复现范围
@@ -22,7 +23,7 @@ Linux x86-64、Python 3.12.14、Node.js 24、Playwright 1.62 与系统 Chromium�
 
 ## 远端证据与限制
 
-[首次远端运行](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/runs/52688762711)中 Linux 和 Windows 通过真实打包程序的完整浏览器测试，Web 文件入口超时。随后[诊断运行](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/runs/52689187050)把故障定位到工作线程装载。单文件版改用独立内嵌模块，将存档读写放回页面。在本机 HTTP 下实测单步和重新载入，再以新提交的文件 URL 测试判定是否可发布。
+[首次远端运行](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/runs/52688762711)中 Linux 和 Windows 通过真实打包程序的完整浏览器测试，Web 文件入口超时。随后[诊断运行](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/runs/52689187050)把故障定位到工作线程装载。单文件版改用独立内嵌模块，将存档读写放回页面。[三平台复测](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/runs/52689594723)中，提交 `737129f` 的 Web 本地文件入口第 191 刻获胜，Linux 第 189 刻、Windows 第 193 刻获胜，三端均验证读档和卡库。此后又调整了前台时钟，发布以对应标签重新构建的检查结果为准。
 
 工作流按提交运行，三个目标均从解压后的成品启动 Chromium 黑盒测试。Windows 与 Web 文件入口以相应工作流的实际结果为准。请在 [Actions](https://github.com/Acorn-Wynn-Palettia/ordiva/actions) 核对分支、标签、提交号和运行日志，不用其他分支的检查结果代替。
 

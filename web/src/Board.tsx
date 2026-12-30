@@ -117,6 +117,9 @@ export function Board(props: BoardProps) {
       dirty = true
     let stamp = '',
       land: ReturnType<typeof makeLand> | undefined
+    const backdrop = document.createElement('canvas')
+    const bg = backdrop.getContext('2d', { alpha: false })!
+    let backdropKey = ''
     let last: BoardProps | undefined, prev: World | undefined, from: World | undefined
     let started = 0,
       fxStart = 0,
@@ -199,12 +202,28 @@ export function Board(props: BoardProps) {
         land = makeLand(g, room, s * dpr)
         stamp = id
       }
+      // Clouds move only a few pixels per second. Keep the large gradients
+      // and the resampled island off the hot path of every robot animation.
+      const view = [id, ox, oy, w, h, s, dpr, Math.floor(t * 6)].join(':')
+      if (backdropKey !== view) {
+        if (backdrop.width !== canvas.width || backdrop.height !== canvas.height) {
+          backdrop.width = canvas.width
+          backdrop.height = canvas.height
+        }
+        bg.setTransform(dpr, 0, 0, dpr, 0, 0)
+        bg.lineCap = bg.lineJoin = 'round'
+        sky(bg, w, h, t)
+        bg.translate(ox, oy)
+        bg.scale(s, s)
+        bg.drawImage(land.cvs, -740, -410, land.cvs.width / land.ratio, land.cvs.height / land.ratio)
+        backdropKey = view
+      }
+      c.resetTransform()
+      c.drawImage(backdrop, 0, 0)
       c.setTransform(dpr, 0, 0, dpr, 0, 0)
       c.lineCap = c.lineJoin = 'round'
-      sky(c, w, h, t)
       c.translate(ox, oy)
       c.scale(s, s)
-      c.drawImage(land.cvs, -740, -410, land.cvs.width / land.ratio, land.cvs.height / land.ratio)
       const seen = new Set(g.seen)
       const tiles = new Map(g.tiles.map((t) => [keyOf(t), t]))
       const all = Object.values(g.units)

@@ -193,3 +193,27 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(site["credit"], 80)
         self.assertEqual(base["credit"], 270)
         self.assertEqual(g["units"][site["core"]]["home"], "1,0")
+
+    def test_batch_resolves_every_tick_and_reveals_intermediate_cells(self):
+        single = fresh("peaceful", 3)
+        sim = Game(single)
+        sim.observe()
+        unit = sim.add("guard", (1, 0), "0,0")
+        sim.run(dict(op="order", id=unit["id"], action="move", x=14, y=0))
+        batched = deepcopy(single)
+        for _ in range(14):
+            sim.run({"op": "tick"})
+        Game(batched).run({"op": "tick", "count": 14})
+        self.assertIn("8,8", batched["seen"])
+        self.assertEqual(batched, single)
+
+    def test_batch_stops_on_losing_tick(self):
+        sim = Game(fresh("frontier", 20))
+        while sim.g["state"] == "playing":
+            sim.run(dict(op="tick", count=48))
+        tick = sim.g["tick"]
+        other = Game(fresh("frontier", 20))
+        for _ in range(tick):
+            self.assertEqual(other.g["state"], "playing")
+            other.step()
+        self.assertEqual(other.g["state"], "lost")

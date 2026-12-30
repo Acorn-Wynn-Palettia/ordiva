@@ -182,16 +182,32 @@ function App() {
   }, [lang, sfx, reduce])
   useEffect(() => {
     if (!running) return
+    const period = 750 / speed
     let active = true,
-      timer = 0
-    const step = async () => {
-      if (!document.hidden) await send({ op: 'tick' })
-      if (active) timer = window.setTimeout(step, 750 / speed)
+      timer = 0,
+      due = performance.now() + period
+    const resetClock = () => {
+      due = performance.now() + period
     }
-    timer = window.setTimeout(step, 750 / speed)
+    document.addEventListener('visibilitychange', resetClock)
+    const step = async () => {
+      const now = performance.now()
+      if (!document.hidden && now >= due) {
+        // Never queue concurrent writes or replay a suspended tab. At high
+        // speed a single request may settle up to four ordinary ticks.
+        const count = Math.min(speed, 4, 1 + Math.floor((now - due) / period))
+        due = Math.max(now, due + count * period)
+        const reply = await send({ op: 'tick', count })
+        if (!reply || reply.world.state === 'lost' || reply.world.state === 'won') return
+      }
+      if (active)
+        timer = window.setTimeout(step, document.hidden ? period : Math.max(4, due - performance.now()))
+    }
+    timer = window.setTimeout(step, period)
     return () => {
       active = false
       clearTimeout(timer)
+      document.removeEventListener('visibilitychange', resetClock)
     }
   }, [running, speed, send])
   function open(name: ModalName) {
