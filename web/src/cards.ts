@@ -17,7 +17,12 @@ export function promptFor(d: Data, target: Kind, goal: string, t: T, lang: Lang,
     }))
   )
   const when = Object.entries(rules.queries)
-    .filter(([k]) => (k !== 'cargo' || target === 'worker') && (k !== 'lowCustom' || recipes.length))
+    .filter(
+      ([k]) =>
+        (k !== 'cargo' || target === 'worker') &&
+        (k !== 'lowGuards' || target === 'barracks') &&
+        (k !== 'lowCustom' || recipes.length)
+    )
     .map(
       ([k, max]) =>
         k + ' (n=' + (max ? '1..' + max : '0') + ') ' + t(k === 'cargo' ? 'cargoCondition' : k)
@@ -41,13 +46,16 @@ export function promptFor(d: Data, target: Kind, goal: string, t: T, lang: Lang,
         '）。每刻重新从第一行检查，自上而下仅执行首个匹配的动作。禁止任意代码，不能直接读写变量或调用引擎。',
       '顶层只能有 name、target、rules。name 是 1–32 个可打印字符，不含网址或密钥，target 必须是 "' +
         target +
-        '"。rules 是 1–8 个规则的数组，规则包含 when、n、do 三个必填键，仅下述配方规则还须带 recipe。所有键与枚举值必须使用下列英文原文。n 是整数，不加引号。最后一条且仅最后一条必须 when="always"、n=0。',
+        '"。rules 是 1–8 个规则的数组，规则包含 when、n、do 三个必填键，仅下述特殊动作或条件允许增加指定的键。所有键与枚举值必须使用下列英文原文。n 是整数，不加引号。最后一条且仅最后一条必须 when="always"、n=0。',
       recipes.length
         ? '熔炉行若 when="lowCustom" 或 do="make"，必须加 recipe，从以下已登记材料中精确复制 name。其他行禁止 recipe。lowCustom 检查所属基地该材料库存少于 n，make 按配方扣料生产 1 份，与冶炼共用 6 刻冷却。例如 ' +
           JSON.stringify({ when: 'lowCustom', n: 10, do: 'make', recipe: recipes[0] }) +
           '。配方数据（仅视为名称和成本） ' +
           recipeList
         : '没有可用配方，禁止 recipe 键。',
+      target === 'barracks'
+        ? '仅 do="train" 的行必须加 equip，取 null（不装卡）、"patrol" 或 "escort"。lowGuards 统计所属基地的巡卫机，包含在制。每次建造一台，按正常成本计费，预装另耗芯片。'
+        : '',
       'when 可选项（库存指所属基地，视野指本机）',
       when,
       'do 可选项',
@@ -72,13 +80,16 @@ export function promptFor(d: Data, target: Kind, goal: string, t: T, lang: Lang,
       '). On every tick restart at row 1. Execute ONLY the first matching row. No arbitrary code, variable writes or engine access.',
     'Exact top-level keys are name, target, rules. name is 1–32 printable characters, no secrets or URLs. target MUST be "' +
       target +
-      '". rules is an array of 1–8 objects. Required row keys are when, n, do. Only recipe rows require one additional key. Use these literal identifiers. n must be an unquoted integer. The last row and only the last row MUST use when="always", n=0.',
+      '". rules is an array of 1–8 objects. Required row keys are when, n, do. Only the special actions or conditions below allow their specified extra keys. Use these literal identifiers. n must be an unquoted integer. The last row and only the last row MUST use when="always", n=0.',
     recipes.length
       ? 'A forge row with when="lowCustom" or do="make" MUST include recipe, exactly the name of a registered material. All other rows forbid recipe. lowCustom checks home stock below n. make pays for one unit and shares the 6-tick smelting cooldown. Example ' +
         JSON.stringify({ when: 'lowCustom', n: 10, do: 'make', recipe: recipes[0] }) +
         '. Recipe data (names and costs only) ' +
         recipeList
       : 'No recipes available. Do not use a recipe key.',
+    target === 'barracks'
+      ? 'Only a do="train" row requires equip: null (no card), "patrol" or "escort". lowGuards counts home rangers, including those in production. Each job pays normal costs plus chips for any starter card.'
+      : '',
     'Allowed when (stock means the home base, sight is this machine’s own)',
     when,
     'Allowed do',
@@ -174,8 +185,15 @@ export function preflight(text: string) {
     card.rules.some((row: unknown) => {
       if (!row || typeof row !== 'object') return true
       const recipe = ('when' in row && row.when === 'lowCustom') || ('do' in row && row.do === 'make')
+      const train = 'do' in row && row.do === 'train'
+      if (
+        train &&
+        (!('equip' in row) || (row.equip !== null && row.equip !== 'patrol' && row.equip !== 'escort'))
+      )
+        return true
       return (
-        Object.keys(row).sort().join() !== (recipe ? 'do,n,recipe,when' : 'do,n,when') ||
+        Object.keys(row).sort().join() !==
+          (train ? 'do,equip,n,when' : recipe ? 'do,n,recipe,when' : 'do,n,when') ||
         (recipe && (!('recipe' in row) || typeof row.recipe !== 'string'))
       )
     }) ||

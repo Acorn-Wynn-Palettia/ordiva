@@ -33,7 +33,7 @@ function condition(t: T, k: string) {
   return t(k === 'cargo' ? 'cargoCondition' : k)
 }
 function RuleRows({ card }: { card: Card }) {
-  const { t } = useUI()
+  const { t, d } = useUI()
   return (
     <div className="rules">
       {card.rules.map((r, i) => (
@@ -45,6 +45,7 @@ function RuleRows({ card }: { card: Card }) {
           <ArrowRight size={15} />
           <b>
             {t(r.do)} {r.do === 'make' ? r.recipe : ''}
+            {r.do === 'train' && ' · ' + cardName(r.equip || null, d, t)}
           </b>
         </div>
       ))}
@@ -142,6 +143,17 @@ export function CardsDialog({ unit, port, recipe }: Props) {
             </span>
           )}
         </div>
+        {target === 'barracks' && (
+          <p className="subpanel">
+            {t(
+              'trainHint',
+              rules.plans.guard.credit!,
+              rules.plans.guard.wood!,
+              rules.times.guard,
+              rules.chipFee
+            )}
+          </p>
+        )}
         {tab === 'library' && (
           <div className="collection">
             <div className="cardList">
@@ -285,6 +297,9 @@ function Editor({
         const next = { ...v, ...r }
         if (needsRecipe(next)) next.recipe ??= recipes[0]
         else delete next.recipe
+        if (next.do === 'train') {
+          if (next.equip === undefined) next.equip = d.rules.defaults.guard || null
+        } else delete next.equip
         return next
       })
     )
@@ -326,6 +341,7 @@ function Editor({
                   (k) =>
                     (last ? k === 'always' : k !== 'always') &&
                     (k !== 'cargo' || card.target === 'worker') &&
+                    (k !== 'lowGuards' || card.target === 'barracks') &&
                     (k !== 'lowCustom' || custom || when === 'lowCustom')
                 )
                 .map((k) => (
@@ -336,7 +352,7 @@ function Editor({
             </select>
             {!!d.rules.queries[when] && (
               <NumberField
-                label=""
+                label={when === 'lowGuards' ? t('guardTarget') : ''}
                 n={n}
                 min={1}
                 max={d.rules.queries[when]}
@@ -357,6 +373,22 @@ function Editor({
                   </option>
                 ))}
             </select>
+            {action === 'train' && (
+              <select
+                aria-label={t('guardEquip')}
+                value={rows[i].equip || ''}
+                onChange={(e) => change(i, { equip: e.target.value || null })}
+              >
+                <option value="">{t('noCard')}</option>
+                {d.rules.presets
+                  .filter((k) => d.world.library[k]?.target === 'guard')
+                  .map((k) => (
+                    <option key={k} value={k}>
+                      {cardName(k, d, t)}
+                    </option>
+                  ))}
+              </select>
+            )}
             {needsRecipe(rows[i]) && (
               <select
                 className="recipeChoice"

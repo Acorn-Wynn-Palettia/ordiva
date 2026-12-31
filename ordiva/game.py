@@ -1080,6 +1080,15 @@ class Game:
         ]
 
         def query(name, n, recipe):
+            if name == "lowGuards":
+                # Include commissioned sites, so two barracks cannot both fill the same vacancy.
+                return (
+                    sum(
+                        v["kind"] == "guard" and v["side"] == self.side and v["home"] == u["home"]
+                        for v in self.units.values()
+                    )
+                    < n
+                )
             if name == "lowCustom":
                 return room["custom"].get(recipe, 0) < n
             return {
@@ -1109,6 +1118,8 @@ class Game:
         elif op == "mend" and damaged and not u["cool"] and not room["repair"]:
             self.repair(min(damaged, key=lambda v: v["hp"] / max_hp(v)))
             u.update(cool=REPAIR_TIME, status="mend")
+        elif op == "train":
+            production.train(self, u, row["equip"])
         elif op in ("smelt", "make") and not u["cool"]:
             self.craft(op, room, row.get("recipe"), hops=self.net.hops(pos(u), u["home"]))
             u.update(cool=6, status=op)

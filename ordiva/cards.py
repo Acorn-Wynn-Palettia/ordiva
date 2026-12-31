@@ -60,6 +60,7 @@ QUERIES = {
     "lowTimber": 999,
     "lowAlloy": 999,
     "lowCustom": 999,
+    "lowGuards": 130,
     "damaged": 0,
 }
 OPS = {
@@ -67,6 +68,7 @@ OPS = {
     "guard": ["hunt", "defend", "home"],
     "tower": ["fire"],
     "forge": ["smelt", "make"],
+    "barracks": ["train"],
     "core": ["mend"],
 }
 COMMON = ["wait", "local1", "local2"]
@@ -86,7 +88,12 @@ def validate(card: Any):
         fields = {"when", "n", "do"}
         if uses_recipe:
             fields.add("recipe")
+        if row.get("do") == "train":
+            fields.add("equip")
         check(row.keys() == fields, "badCard")
+        if "equip" in row:
+            check(role == "barracks", "wrongKind")
+            check(row["equip"] in (None, "patrol", "escort"), "badCard")
         if uses_recipe:
             check(role == "forge", "wrongKind")
             label(row["recipe"], 16)
@@ -95,6 +102,7 @@ def validate(card: Any):
         hi = QUERIES[when]
         check(integer(row["n"], int(hi > 0), hi), "badCard")
         check(when != "cargo" or role == "worker", "wrongKind")
+        check(when != "lowGuards" or role == "barracks", "wrongKind")
         check(when != "always" or i == len(rows) - 1, "unreachable")
         allowed = OPS[role] + COMMON + (["owner"] if role != "core" else [])
         check(row["do"] in allowed, "capability")
@@ -134,6 +142,13 @@ PRESETS = {
     ),
     "care": _make("core", ("surplus", 90, "mend"), ("always", 0, "wait")),
     "relay": _make("worker", ("always", 0, "owner")),
+    "muster": {
+        "target": "barracks",
+        "rules": [
+            {"when": "lowGuards", "n": 1, "do": "train", "equip": "patrol"},
+            {"when": "always", "n": 0, "do": "wait"},
+        ],
+    },
 }
 PRESETS = {key: validate({"name": key, **card}) for key, card in PRESETS.items()}
 DEFAULT_CARD = {
@@ -141,6 +156,7 @@ DEFAULT_CARD = {
     "guard": "patrol",
     "tower": "sentry",
     "forge": "foundry",
+    "barracks": "muster",
     "core": "care",
 }
 

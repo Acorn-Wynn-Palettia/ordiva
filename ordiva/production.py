@@ -85,6 +85,41 @@ def producer(sim, room, kind, point, selected):
     return min(ready, key=lambda u: (dist(point, pos(u)), int(u["id"])))
 
 
+def train(sim, barracks, equip):
+    """Find a normal deployment site. The regular build path owns every charge and check."""
+    home = barracks["home"]
+    room = sim.room(home)
+    check(
+        not any(u["job"] and u["job"]["producer"] == barracks["id"] for u in sim.units.values()),
+        "producerBusy",
+    )
+    x, y = pos(barracks)
+    sites = [
+        (a, b)
+        for a in range(x - DEPLOY_REACH, x + DEPLOY_REACH + 1)
+        for b in range(y - DEPLOY_REACH, y + DEPLOY_REACH + 1)
+        if dist((a, b), (x, y)) <= DEPLOY_REACH
+        and sim.rid((a, b)) == home
+        and (a, b) not in sim.blocks
+        and (home, (a, b)) in sim.net.local
+    ]
+    check(sites, "noDeployment")
+
+    def priority(p):
+        # Prefer the cheapest link, then avoid parking on docks and axial roads.
+        return (
+            sim.net.hops(p, home),
+            dist(p, pos(room)) <= 1,
+            p[0] == room["cx"] or p[1] == room["cy"],
+            dist(p, (x, y)),
+            p,
+        )
+
+    a, b = min(sites, key=priority)
+    sim.build(dict(kind="guard", producer=barracks["id"], card=equip, x=a, y=b))
+    barracks.update(status="train")
+
+
 def job_active(net, units, u):
     job = u["job"]
     if job["kind"] == "core":

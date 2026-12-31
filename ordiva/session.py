@@ -65,6 +65,11 @@ def load(serialized):
     check(integer(book["schema"], 1, 3), "version")
     for g in book["saves"].values():
         upgrade_world(g)
+        if g["mode"] in BATTLES:
+            # The second seat keeps its own deck inside the save. Add new built-ins
+            # to existing worlds just as we do for the host in state() and request().
+            team = g["opponent"]
+            team["library"] = {**PRESETS, **team["library"]}
         if "stocks" in g:
             terrain = _terrain(g["mode"], g["seed"], g["size"])
             stocks = g.pop("stocks")

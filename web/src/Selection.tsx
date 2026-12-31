@@ -10,7 +10,15 @@ const digits = '1234567890'.split('')
 // Custom IDs are local to the library. A restored deck or another multiplayer
 // seat may reuse a number. Check the content before charging for a shortcut.
 function signature(c: Card) {
-  const text = JSON.stringify([c.name, c.target, c.rules.map((r) => [r.when, r.n, r.do, r.recipe])])
+  const text = JSON.stringify([
+    c.name,
+    c.target,
+    c.rules.map((r) => {
+      // Preserve signatures of existing cards, including forge recipes.
+      const fields = [r.when, r.n, r.do, r.recipe]
+      return r.do === 'train' ? [...fields, r.equip] : fields
+    }),
+  ])
   let n = 0
   for (let i = 0; i < text.length; i++) n = (Math.imul(n, 31) + text.charCodeAt(i)) | 0
   return n

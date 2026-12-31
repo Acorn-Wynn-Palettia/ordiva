@@ -436,8 +436,8 @@ const words: Record<string, [string, string]> = {
   colonist: ['Colonizer', '殖民机'],
   barracks: ['Barracks', '兵营'],
   barracksDesc: [
-    'Trains one ranger at a time within three steps.',
-    '在周围 3 步内组装巡卫机，每次一台。',
+    'Trains one ranger at a time within three steps. Install a card on port 0 to reinforce automatically.',
+    '在周围 3 步内组装巡卫机，每次一台。在 0 号端口装卡可自动补员。',
   ],
   colonistDesc: [
     'Carry supplies to a flag. Founding consumes the ship and uses only its cargo.',
@@ -491,6 +491,16 @@ const words: Record<string, [string, string]> = {
     'Assemble freighters. Refine alloy or use a card to craft registered materials. Both share a six-tick cooldown.',
     '可组装运输机、冶炼合金，或用决策卡生产已登记材料。两者共用 6 刻冷却。',
   ],
+  muster: ['Ranger reserve', '巡卫补员'],
+  lowGuards: ['Home rangers below', '所属基地巡卫机少于'],
+  guardTarget: ['Target count', '目标数量'],
+  guardEquip: ['Ranger starter card', '巡卫机预装卡'],
+  train: ['Train ranger', '生产巡卫机'],
+  trainHint: [
+    'Rangers in production count toward the target. Each costs {0} credits, {1} timber and {2} ticks, plus relay fees. Equipping a new ranger costs {3} more chips.',
+    '目标数量包含在制巡卫机。每台需 {0} 晶币、{1} 木材和 {2} 刻，另计中继费。为新机预装卡另耗 {3} 芯片。',
+  ],
+  noDeployment: ['Waiting for a free, linked deployment tile', '等待可用的联网出兵格'],
   lowCustom: ['Material stock below', '材料库存少于'],
   formula: ['Material recipe', '材料配方'],
   productionCard: ['Stock {0}', '储备{0}'],
