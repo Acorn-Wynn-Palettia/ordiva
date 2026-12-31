@@ -25,7 +25,7 @@
 
 **跨界中继**　点「管理网络」查看基地和信标连线。每跳最多八步。只要己方能看见、接得上且能付费，信标就能建到无主或敌方房间。完工后可以继续向前接力。信标不会占岛，普通建筑仍需本岛控制权。把装好货的殖民机派往联网的旗标才能建立基地。
 
-**自动生产与补给**　给兵营装上「巡卫补员」，缺员时它会自动下单。让熔炉造一台运输机，选「配置自动物流 → 新建运输线路」，设置两座基地、物资、每趟上限和来源保留量，保存并装卡。缺货或满库时机器会等候，恢复后继续。两类卡都能离线执行。
+**自动生产与补给**　给兵营装上「巡卫补员」，缺员时它会自动下单。让熔炉造一台运输机，选「配置自动物流 → 新建运输线路」，设置两座基地、物资、每趟上限和来源保留量，保存并装卡。缺货或满库时机器会等候，恢复后继续。两类卡都无需持续调用模型，执行时仍需接入基地管理网络。
 
 ![运输机卡片编辑器，设置从 B2 到 C2，每趟最多运 3 木材，B2 保留 12](docs/images/logistics.jpg)
 
@@ -49,7 +49,7 @@ python launcher.py
 
 ## 开发入口
 
-- [交付报告归档](docs/reports/) · [管理网络、殖民与经营对抗](docs/reports/2026-12-31-network-and-colonies.md) · [Beta 1 与四项玩法复审](docs/reports/2026-12-31-beta-and-colonies.md) · [动态视图、联机与阵营对抗](docs/reports/2026-12-30-islands-and-conflict.md) · [跨岛建设、生产与协作](docs/reports/Ordiva-2026-12-30-d838c25.md)
+- [交付报告归档](docs/reports/) · [跨界中继、自动化与双教程](docs/reports/2026-12-31-relays-and-automation.md) · [管理网络、殖民与经营对抗](docs/reports/2026-12-31-network-and-colonies.md) · [Beta 1 与四项玩法复审](docs/reports/2026-12-31-beta-and-colonies.md) · [动态视图、联机与阵营对抗](docs/reports/2026-12-30-islands-and-conflict.md) · [跨岛建设、生产与协作](docs/reports/Ordiva-2026-12-30-d838c25.md)
 - [项目任务书](docs/specification.md) · [Agent 工作规范](AGENTS.md)
 - [更新记录](CHANGELOG.md) · [待办和验收缺口](TODO.md)
 - [GitHub Actions](.github/workflows/ci.yml) · [许可证](LICENSE)
