@@ -196,6 +196,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class DesktopServer(ThreadingHTTPServer):
+    # On Windows SO_REUSEADDR can allow another live listener on the same port.
+    allow_reuse_address = sys.platform != "win32"
     guest = False
     internet = False
 
@@ -206,8 +208,33 @@ class DesktopServer(ThreadingHTTPServer):
         super().server_close()
 
 
+def _owner_listener(port, path):
+    # Browser preferences are scoped to the origin, including the port. Remember
+    # only the default loopback endpoint, never the player’s keys or guest socket.
+    if port is not None:
+        return DesktopServer(("127.0.0.1", port), Handler)
+    hint = path.with_suffix(path.suffix + ".port")
+    try:
+        cached = int(hint.read_text(encoding="ascii"))
+    except (OSError, ValueError):
+        cached = 0
+    if 1024 <= cached <= 65535:
+        try:
+            return DesktopServer(("127.0.0.1", cached), Handler)
+        except OSError:
+            # The usual origin may still be open. Don't overwrite its hint.
+            return DesktopServer(("127.0.0.1", 0), Handler)
+    server = DesktopServer(("127.0.0.1", 0), Handler)
+    try:
+        hint.write_text(str(server.server_port), encoding="ascii")
+    except OSError:
+        pass  # A missing preference hint must not prevent playing.
+    return server
+
+
 def create_server(port, path):
-    server = DesktopServer(("127.0.0.1", port), Handler)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    server = _owner_listener(port, path)
     server.authority = f"127.0.0.1:{server.server_port}"
     server.origin = "http://" + server.authority
     server.storage = Storage(path)
@@ -217,7 +244,7 @@ def create_server(port, path):
 
 def main():
     parser = argparse.ArgumentParser(description="Ordiva")
-    parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--port", type=int, help="override local UI port, 0 for a random port")
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--data", type=Path)
     args = parser.parse_args()

@@ -86,8 +86,9 @@ function pref(key: string) {
 function put(key: string, value: string) {
   try {
     localStorage.setItem('ordiva.' + key, value)
+    return true
   } catch {
-    /* Nonessential preferences. */
+    return false
   }
 }
 const defaultLang: Lang =
@@ -132,7 +133,7 @@ function App() {
   const [shortcutPage, setShortcutPage] = useState('build')
   function saveHotkeys(next: Shortcuts) {
     setHotkeys(next)
-    put('shortcuts', JSON.stringify(next))
+    if (!put('shortcuts', JSON.stringify(next))) notify(t('unsavedKeys'), true)
   }
   function showHotkeys(page = 'build') {
     setShortcutPage(page)
@@ -141,7 +142,7 @@ function App() {
   const [bindings, setBindings] = useState<Bindings>(() => readBindings(pref('cardBindings')))
   function saveBindings(next: Bindings) {
     setBindings(next)
-    put('cardBindings', JSON.stringify(next))
+    if (!put('cardBindings', JSON.stringify(next))) notify(t('unsavedKeys'), true)
   }
   function selectGroup(ids: string[] | null) {
     if (ids) setToast(undefined)
@@ -530,7 +531,8 @@ function App() {
         if (tool) buildWith(tool)
       }
       if (!e.shiftKey && /^Key[A-Z]$/.test(e.code)) {
-        const action = actionFor(hotkeys.actions, e.code.slice(-1)) as Action | undefined
+        const letter = /^[a-z]$/i.test(e.key) ? e.key.toUpperCase() : e.code.slice(-1)
+        const action = actionFor(hotkeys.actions, letter) as Action | undefined
         if (action) operate(action)
       }
       if (e.key === '?') open('help')

@@ -11,6 +11,21 @@ from pathlib import Path
 from ordiva.server import create_server
 
 
+class BrowserOrigin(unittest.TestCase):
+    def test_default_launch_reuses_origin_and_honors_port_overrides(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "data" / "world.sqlite"
+            with create_server(None, path) as first:
+                origin = first.origin
+                self.assertTrue(origin.startswith("http://127.0.0.1:"))
+                with create_server(None, path) as second:
+                    self.assertNotEqual(second.origin, origin)
+            with create_server(0, path):
+                pass
+            with create_server(None, path) as after:
+                self.assertEqual(after.origin, origin)
+
+
 class DesktopAPI(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

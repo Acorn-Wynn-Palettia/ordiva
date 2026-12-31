@@ -313,6 +313,10 @@ const words: Record<string, [string, string]> = {
     'Picking an assigned key swaps the two bindings. Changes save on this device.',
     '选择已占用的按键会对调两个绑定。更改自动保存在本机。',
   ],
+  unsavedKeys: [
+    'Browser storage unavailable. These bindings only apply in this tab.',
+    '浏览器无法保存快捷键，更改仅在当前页面有效。',
+  ],
   resetSection: ['Reset this tab', '还原本页默认值'],
   fixedKeys: [
     'Fixed controls · Space runs or pauses, period steps, Escape cancels, 0 recenters, + / − zoom and arrows switch islands.',
