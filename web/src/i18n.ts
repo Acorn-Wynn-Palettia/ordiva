@@ -485,6 +485,11 @@ const words: Record<string, [string, string]> = {
     'Regrows 1 timber every 4 ticks. Haulers cut 4 at a time.',
     '每 4 刻恢复 1 木材。每次采伐 4 木材。',
   ],
+  lair: ['Raider den', '野怪巢穴'],
+  lairDesc: [
+    'Watching this den or covering it with a live link blocks local spawns. Raids can still arrive from beyond the world.',
+    '视野或有效管理网络覆盖巢穴时，这里不会出怪。野怪仍可从世界外沿入场。',
+  ],
   rockDesc: ['Solid terrain. Machines route around it.', '坚固的天然障碍。机器会绕行。'],
   waterDesc: ['Deep water. Machines cannot cross it.', '深水区域，机器无法通行。'],
   emptyCellDesc: ['Clear terrain for travel or construction.', '可通行或用于建设的空地。'],

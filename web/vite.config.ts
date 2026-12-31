@@ -29,6 +29,7 @@ export default defineConfig(({ mode }) => ({
           'world',
           'network',
           'production',
+          'wildlife',
           'rival',
           'game',
           'backup',

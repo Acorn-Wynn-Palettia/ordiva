@@ -2,7 +2,7 @@
 
 from copy import copy
 
-from . import production, rival
+from . import production, rival, wildlife
 from .cards import (
     COMMON,
     DEFAULT_CARD,
@@ -483,7 +483,10 @@ class Game:
             self.g["lesson"] += 1
         elif op == "wave":
             check(self.g["mode"] == "peaceful" or self.g["state"] == "endless")
-            check(not any(u["side"] != "me" for u in self.units.values()), "busy")
+            check(
+                not self.g["inbound"] and not any(u["side"] != "me" for u in self.units.values()),
+                "busy",
+            )
             self.raiders()
         elif op in ("recipe", "make", "recycle", "chips"):
             room = self.room(cmd.get("room"))
@@ -876,23 +879,7 @@ class Game:
         self.g["wave"] += 1
         wave = self.g["wave"]
         n = min(7, wave + (1 if self.g["mode"] == "frontier" else 0))
-        edges = [(7, 0), (0, -7), (-7, 0), (0, 7)]
-        for i in range(n):
-            x, y = edges[(wave - 1 + i) % 4]
-            candidates = sorted(
-                (
-                    (ax, ay)
-                    for ax in range(-7, 8)
-                    for ay in range(-7, 8)
-                    if max(abs(ax), abs(ay)) == 7 and (ax, ay) not in self.blocks
-                ),
-                key=lambda p: dist(p, (x, y)),
-            )
-            if not candidates:
-                break
-            kind = "harrier" if self.g["mode"] != "tutorial" and wave >= 2 and i == 0 else "raider"
-            raider = self.add(kind, candidates[0], "0,0", side="wild")
-            self.fx("spawn", raider)
+        wildlife.stage(self, n)
         self.event("invasion", wave)
         self.g["nextWave"] = (
             self.g["tick"] + (55 if self.g["mode"] == "tutorial" else 135)
@@ -1125,6 +1112,7 @@ class Game:
         enough = g["mode"] != "frontier" or sum(bool(r["core"]) for r in g["rooms"].values()) >= 2
         won = (
             g["wave"] >= g["target"]
+            and not g["inbound"]
             and not kinds.intersection(WILD)
             and "beacon" in kinds
             and base["core"]
@@ -1170,6 +1158,7 @@ class Game:
                 tile["stock"] = min(NODE_MAX[kind], tile["stock"] + 1)
             if tile["stock"] == NODE_MAX.get(kind):
                 self.regrowing.pop(p, None)
+        wildlife.advance(self)
         if g["nextWave"] and g["tick"] >= g["nextWave"]:
             self.raiders()
         for room in g["rooms"].values():

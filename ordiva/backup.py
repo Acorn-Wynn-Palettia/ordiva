@@ -2,6 +2,7 @@
 
 import json
 
+from . import wildlife
 from .cards import OPS, PRESETS, Invalid, _unique, check, check_recipes, integer, validate
 from .game import Game
 from .production import weight
@@ -267,6 +268,15 @@ def _restore(payload, existing):
     check(integer(w["lesson"], 0, len(LESSONS)))
     check(w["nextWave"] is None or integer(w["nextWave"], 1, MAX_COUNT))
     check(all(integer(w[k], 0, MAX_COUNT) for k in ("tick", "seq", "wave")))
+    inbound = w["inbound"]
+    check(type(inbound) is list and len(inbound) <= min(7 * w["wave"], 30))
+    for u in inbound:
+        check(u.keys() == {"x", "y", "kind", "due"})
+        check(
+            all(type(n) is int for n in pos(u)) and wildlife.gate(pos(u), g["radius"]) is not None
+        )
+        check(u["kind"] in WILD and not (g["mode"] == "tutorial" and u["kind"] != "raider"))
+        check(integer(u["due"], w["tick"] + 1, w["tick"] + wildlife.APPROACH))
     check(type(payload["stocks"]) is list and len(payload["stocks"]) == len(g["tiles"]))
     for t, n in zip(g["tiles"], payload["stocks"], strict=True):
         check(integer(n, 0, NODE_MAX.get(t["kind"], 0)))

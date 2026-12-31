@@ -947,7 +947,7 @@ export function Inspector({
           <Icon name={label === 'enemyBase' ? 'core' : label} size={56} />
         )}
         <div className="grow">
-          <h2>{t(label)}</h2>
+          <h2>{t(tile?.nest ? 'lair' : label)}</h2>
           <small>
             {u ? t(u.side) + ' · ' : ''}
             {t('room', roomName(r))} · ({local(cell.x, g.size)}, {local(cell.y, g.size)})
@@ -956,7 +956,7 @@ export function Inspector({
         <Tool icon={X} className="circle" onClick={exit} label={t('close')} />
       </div>
       <div className="details stack">
-        {kind !== 'fog' && <p>{t(label + 'Desc')}</p>}
+        {kind !== 'fog' && <p>{t(tile?.nest ? 'lairDesc' : label + 'Desc')}</p>}
         <div className="row meta">
           {t('worldCoord')} ({cell.x}, {cell.y})
         </div>

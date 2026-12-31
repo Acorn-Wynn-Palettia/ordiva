@@ -117,7 +117,7 @@ class RulesTest(unittest.TestCase):
         for before, now in enumerate((0, 1, 2, 3, 4, 5, 5, 6, 7)):
             g = fresh(seed=3)
             g.update(version=3, lesson=before)
-            del g["size"]
+            del g["size"], g["inbound"]
             del g["rooms"]["0,0"]["repair"]
             for u in g["units"].values():
                 del u["job"], u["freight"]

@@ -312,6 +312,20 @@ def _upgrade_inventory(g):
     g["version"] = 3
 
 
+def mark_nests(g):
+    """Mark four seeded outcrops without moving resources or invalidating old paths."""
+    if g["mode"] not in ("peaceful", "frontier"):
+        return
+    rocks = [t for t in g["tiles"] if t["kind"] == "rock" and dist(pos(t), (0, 0)) >= 12]
+    for dx, dy in STEPS:
+        if not rocks:
+            break
+        target = dx * 17, dy * 17
+        lair = min(rocks, key=lambda t: dist(pos(t), target))
+        lair["nest"] = True
+        rocks.remove(lair)
+
+
 def upgrade_world(g):
     """Existing units are fully commissioned. Never bill an old save twice."""
     version = g["version"]
@@ -321,6 +335,10 @@ def upgrade_world(g):
     if version < 3:
         _upgrade_inventory(g)
     check("size" not in g, "version")
+    check("inbound" not in g, "version")
+    g["inbound"] = []
+    if "tiles" in g:
+        mark_nests(g)
     g["size"] = SIZE
     if g["mode"] == "tutorial":
         # The former recipe step (index five) and the following beacon step
@@ -354,6 +372,7 @@ def fresh(mode="tutorial", seed=1, library=None, *, size=SIZE):
         "tiles": [],
         "blueprints": {},
         "wave": 0,
+        "inbound": [],
         "nextWave": 155 if mode == "frontier" else None,
         "target": 4 if mode == "frontier" else 3,
         "state": "playing",
@@ -411,6 +430,7 @@ def fresh(mode="tutorial", seed=1, library=None, *, size=SIZE):
             core = add_unit(g, "core", *pos(base), rid, side=side)
             base.update(core=core["id"], credit=395, chips=START_CHIPS)
         return g
+    mark_nests(g)
     base = g["rooms"]["0,0"]
     core = add_unit(g, "core", base["x"], base["y"], base["id"])
     base.update(core=core["id"], credit=285 if span == 0 else 395, chips=START_CHIPS)

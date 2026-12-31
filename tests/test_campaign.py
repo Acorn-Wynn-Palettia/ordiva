@@ -37,26 +37,34 @@ class Campaign(unittest.TestCase):
         builds = [
             (0, "worker", -1, 0, "miner"),
             (0, "worker", -1, 2, "logger"),
-            (12, "tower", 0, 1, "sentry"),
-            (13, "forge", 0, 2, "foundry"),
-            (51, "beacon", 1, 1, None),
-            (70, "guard", 1, 0, "patrol"),
-            (147, "tower", 1, -1, "sentry"),
+            (15, "tower", 0, 1, "sentry"),
+            (18, "forge", -3, 2, "foundry"),
+            (68, "beacon", 7, 1, None),
+            (69, "colonist", 1, 0, None),
+            (110, "tower", 15, 0, "sentry"),
+            (115, "tower", 5, 0, "sentry"),
         ]
-        for t in range(680):
+        for t in range(740):
             for tick, kind, x, y, key in builds:
                 if t != tick:
                     continue
                 uid = sim.run(dict(op="build", kind=kind, x=x, y=y, card=key))
-                if kind == "guard":
-                    sim.run(dict(op="order", action="move", id=uid, x=14, y=0))
-            if t == 109:
+                if kind == "colonist":
+                    ship = uid
+            if t == 76:
+                sim.run(dict(op="loadCargo", room="0,0", id=ship, preset="third"))
+                sim.run(dict(op="order", action="move", id=ship, x=15, y=1))
+            if t == 100:
                 self.assertIn("14,0", g["seen"])
-                sim.run(dict(op="expand", room="1,0"))
+                sim.run(dict(op="expand", room="1,0", id=ship))
+            if t == 108:
+                colony = g["rooms"]["1,0"]
+                self.assertEqual((colony["core"], colony["credit"], colony["chips"]), (ship, 83, 4))
             sim.run({"op": "tick"})
             if g["state"] != "playing":
                 break
         self.assertEqual(g["state"], "won")
         self.assertEqual(g["wave"], 4)
         self.assertEqual(g["stats"]["kills"], 14)
-        self.assertEqual(g["rooms"]["1,0"]["credit"], 80)
+        self.assertEqual(g["rooms"]["1,0"]["core"], ship)
+        self.assertLess(g["rooms"]["1,0"]["credit"], 83)

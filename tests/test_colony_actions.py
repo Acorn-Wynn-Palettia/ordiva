@@ -237,11 +237,13 @@ class WildlifeTest(unittest.TestCase):
             s = Game(g)
             s.observe()
             s.raiders()
+            s.advance(3)
             self.assertNotIn("harrier", [u["kind"] for u in s.units.values()])
             for u in list(s.units.values()):
                 if u["side"] == "wild":
                     s.remove(u)
             s.raiders()
+            s.advance(3)
             kinds = [u["kind"] for u in s.units.values() if u["side"] == "wild"]
             self.assertEqual(len(kinds), 2 + int(mode == "frontier"))
             self.assertEqual(kinds.count("harrier"), int(mode != "tutorial"))
@@ -257,10 +259,15 @@ class WildlifeTest(unittest.TestCase):
         s = Game(g)
         s.observe()
         r = g["rooms"]["1,0"]
-        g["rooms"]["0,0"].update(wood=10, alloy=5)
-        s.run(dict(op="build", kind="beacon", x=5, y=0))
-        s.add("guard", pos(r), "0,0")
-        s.run(dict(op="expand", room=r["id"]))
+        g["rooms"]["0,0"].update(wood=20, alloy=8)
+        s.run(dict(op="build", kind="beacon", x=7, y=1))
+        uid = s.run(dict(op="build", kind="colonist", x=1, y=0))
+        s.advance(6)
+        s.run(dict(op="loadCargo", room="0,0", id=uid, preset="third"))
+        s.run(dict(op="order", action="move", id=uid, x=r["x"], y=r["y"]))
+        s.advance(22)
+        s.run(dict(op="expand", room=r["id"], id=uid))
+        s.advance(8)
         g["wave"] = g["target"]
         last = s.add("harrier", (2, 0), "0,0", side="wild")
         s.achievements()

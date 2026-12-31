@@ -326,6 +326,12 @@ export function Board(props: BoardProps) {
       const all = Object.values(g.units)
       const own = all.filter((u) => u.side === 'me')
       const units = new Map(all.map((u) => [keyOf(u), u]))
+      const previousPosition = (u: Unit) => {
+        const before = from?.units[u.id]
+        if (before || u.side !== 'wild') return before
+        const start = g.effects.find((e) => e.type === 'enter' && e.p[0] === u.x && e.p[1] === u.y)?.to
+        return start && { x: start[0], y: start[1] }
+      }
       const actor = selected && units.get(keyOf(selected))
       const visible = all.filter((u) => shown.has(roomOf(u, g.size)))
       const inReach = (a: Point, keys: 'sight' | 'range') =>
@@ -414,7 +420,7 @@ export function Board(props: BoardProps) {
           )
         }
         if (unit) {
-          const old = from?.units[unit.id]
+          const old = previousPosition(unit)
           const [ax, ay] =
             old && distance(old, unit) === 1 ? project(old.x - unit.x, old.y - unit.y) : [0, 0]
           c.translate(ax * (1 - motion), ay * (1 - motion))
@@ -492,7 +498,7 @@ export function Board(props: BoardProps) {
         c.save()
         c.globalAlpha = cell.alpha
         if (u) {
-          const old = from?.units[u.id]
+          const old = previousPosition(u)
           if (old && distance(old, u) === 1) {
             const [x, y] = project(old.x - u.x, old.y - u.y)
             px += x * (1 - motion)
@@ -562,6 +568,11 @@ export function Board(props: BoardProps) {
           )
           if (blocked && tile.kind === 'tree') c.globalAlpha *= 0.46
           paint(c, tile.kind, Math.floor(noise(cell.x, cell.y) * 12), tile.stock)
+          if (tile.nest) {
+            oval(c, '#372e3e', 0, -7, 15, 10, '#c96440', 2)
+            for (const side of [-1, 1]) oval(c, '#ffbb55', side * 5, -8, 2.6, 2)
+            badge(c, 0, -43, '!', '#fff4c6', '#9c3b2c')
+          }
           if (tile.kind === 'crystal' && tile.stock > 0) {
             const v = (t * 0.53 + noise(cell.y, cell.x)) % 1
             glint(c, 16 * Math.sin(cell.y * 53 + cell.x), -35 - v * 32, Math.sin(v * Math.PI) * 1.02)
@@ -658,13 +669,22 @@ export function Board(props: BoardProps) {
           )
           c.restore()
         }
+      for (const [x, y] of g.gates) {
+        if (!shown.has(roomOf({ x, y }, g.size))) continue
+        const [ax, ay] = project(x, y)
+        c.save()
+        c.translate(ax, ay)
+        diamond(c, '#ff794563', 46, 23, 0, '#fff1cf', 3)
+        badge(c, 0, -30 + 3 * Math.sin(t * 5), '!', '#fff', '#ab3b26')
+        c.restore()
+      }
       if (fx < 1 && !reduce)
         for (const e of g.effects) {
           if (!shown.has(roomOf({ x: e.p[0], y: e.p[1] }, g.size))) continue
           const [x, y] = project(...e.p)
           c.save()
           c.globalAlpha = Math.min(1, (1 - fx) * 2)
-          if (e.to && fx < 0.57) {
+          if (e.to && e.type !== 'enter' && fx < 0.57) {
             const [a, b] = project(...e.to),
               col = e.type === 'hit' ? '#ff6f49' : e.type === 'harvest' ? '#ffe968' : '#78faff'
             line(c, col, 5, x, y - 25, a, b - 12)

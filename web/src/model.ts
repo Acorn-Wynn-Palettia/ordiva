@@ -20,7 +20,7 @@ export type Status = 'playing' | 'won' | 'lost' | 'endless'
 export type Price = { credit: number; wood?: number; alloy?: number }
 export type CardRule = { when: string; n: number; do: string; recipe?: string }
 export type Card = { name: string; target: Kind; rules: CardRule[] }
-export type Tile = Point & { kind: TileKind; stock: number }
+export type Tile = Point & { kind: TileKind; stock: number; nest?: boolean }
 export type Unit = Point & {
   id: string
   kind: Kind
@@ -73,6 +73,8 @@ export type World = {
   lesson: number
   wave: number
   nextWave: number | null
+  gates: Cell[]
+  raidActive: boolean
   target: number
   library: Record<string, Card>
   blueprints: Record<string, Price & { value: number; owner: string }>

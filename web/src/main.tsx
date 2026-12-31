@@ -205,7 +205,7 @@ function App() {
           } else if (soundOn.current) {
             const fx = data.world.effects.map((e) => e.type)
             if (cmd.op === 'build') sound('build')
-            else if (fx.includes('spawn')) sound('wave')
+            else if (fx.includes('spawn') || fx.includes('enter')) sound('wave')
             else if (fx.includes('hit') || fx.includes('shot')) sound('shot')
             else if (fx.includes('credit') || fx.includes('wood')) sound('deliver')
           }
@@ -1012,7 +1012,7 @@ function Mission({
   const a = g.lesson
   const lesson = rules.lessons[a] || 'finished',
     tutorial = g.mode === 'tutorial'
-  const danger = Object.values(g.units).some((u) => u.side !== 'me')
+  const danger = g.raidActive || Object.values(g.units).some((u) => u.side !== 'me')
   const waiting = g.mode === 'duel' && !lan?.guest && !lan?.joined
   const battle = !!g.capital
   const prep = g.nextWave ? g.nextWave - g.tick : 0

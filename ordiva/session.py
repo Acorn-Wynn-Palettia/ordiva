@@ -4,7 +4,7 @@ import json
 import time
 from functools import lru_cache
 
-from . import VERSION
+from . import VERSION, wildlife
 from .backup import export_save, restore_save
 from .cards import PRESETS, check, integer
 from .game import RULES, Game
@@ -44,7 +44,7 @@ def initial():
 @lru_cache(maxsize=SLOTS)
 def _terrain(mode, seed, size):
     # Only the immutable layout is shared, never a world's mutable resource balances.
-    return tuple((t["x"], t["y"], t["kind"]) for t in fresh(mode, seed, size=size)["tiles"])
+    return tuple(fresh(mode, seed, size=size)["tiles"])
 
 
 def storage(book):
@@ -69,10 +69,7 @@ def load(serialized):
             terrain = _terrain(g["mode"], g["seed"], g["size"])
             stocks = g.pop("stocks")
             check(len(stocks) == len(terrain), "version")
-            g["tiles"] = [
-                {"x": x, "y": y, "kind": kind, "stock": n}
-                for (x, y, kind), n in zip(terrain, stocks, strict=True)
-            ]
+            g["tiles"] = [{**tile, "stock": n} for tile, n in zip(terrain, stocks, strict=True)]
     book["schema"] = 3
     return book
 
@@ -105,6 +102,12 @@ def _visible(g, side):
                 "trace": [],
                 "path": [],
             }
+    view["effects"] = [
+        fx
+        for fx in g["effects"]
+        if tuple(fx["p"]) in live
+        and (fx["type"] == "enter" or not fx["to"] or tuple(fx["to"]) in live)
+    ]
     if not battle:
         return view
 
@@ -133,10 +136,9 @@ def _visible(g, side):
             if not room["enemy"]:
                 room.pop("enemy")
         view["rooms"][rid] = room
+    events = view["effects"]
     view["effects"] = []
-    for fx in g["effects"]:
-        if tuple(fx["p"]) not in live or (fx["to"] and tuple(fx["to"]) not in live):
-            continue
+    for fx in events:
         if fx["type"] == "chips" and not any(
             u["kind"] == "core" and u["side"] == "me" and pos(u) == tuple(fx["p"])
             for u in view["units"].values()
@@ -152,6 +154,16 @@ def _visible(g, side):
 
 def player_view(g, side="me"):
     view = dict(_visible(g, side))
+    pending = view.pop("inbound")
+    view["raidActive"] = bool(pending) or any(u["side"] == "wild" for u in g["units"].values())
+    # Reveal the gate of a visible approach only, never the fogged attacker.
+    view["gates"] = []
+    if pending:
+        live = None if g["mode"] == "tutorial" else sight(g, side)
+        for u in pending:
+            point = wildlife.gate(pos(u), g["radius"])
+            if live is None or point in live:
+                view["gates"].append(point)
     net = Network(g, side)
     view["network"] = net.nodes
     view["units"] = {
