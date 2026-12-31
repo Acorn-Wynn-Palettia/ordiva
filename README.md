@@ -2,11 +2,11 @@
 
 在浮岛上给机器装上你设计的决策卡。让采运机把晶币和木材运回基地，冶炼合金、点亮信标，守住从世界边界或巢穴出动的敌人。
 
-**[下载 Ordiva v0.1.0-beta.1](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/tag/llm/gpt-py-react-v0.1.0-beta.1)** · [Beta 1 玩法](https://github.com/Acorn-Wynn-Palettia/ordiva/blob/dcc6ae4a944cad2ad9a3ef0cb5b3b9d7f7b371ea/docs/PLAY.md) · [开发版玩法](docs/PLAY.md) · [构建](docs/BUILD.md) · [实测范围](docs/ACCEPTANCE.md)
+**[下载 Ordiva v0.1.1-alpha.1](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/tag/llm/gpt-py-react-v0.1.1-alpha.1)** · [玩法指南](docs/PLAY.md) · [构建](docs/BUILD.md) · [实测范围](docs/ACCEPTANCE.md)
 
-**Beta 1 预发行版**包括跨岛镜头、AI 势力、桌面协作和双人对抗。
+**v0.1.1-alpha.1 预发行版**提供 Windows、Linux 和 Web 包。拓荒群岛作为第二教程，带你跨房间铺设信标、用殖民机建基地、让兵营自动补员并配置运输线路。墙体能拦截敌方射击，炮塔在墙后仍可向 5 格内的敌人开火。按 **K** 管理快捷键。
 
-**当前开发版**把拓荒群岛作为第二教程。可以跨房间铺信标、让兵营自动补员、让运输机按库存往返送货。按 **K** 统一管理快捷键。从 [GitHub Actions 开发构建](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/workflows/ci.yml?query=branch%3Allm%2Fgpt-py-react) 选择通过检查的提交，登录后下载平台制品。升级前先导出备份。当前开发版能读取本分支 v1–v4 存档，旧版不能读回 v5。
+**升级前请先导出备份。** 本版能读取本分支 v1–v4 存档并写入 v5，旧版无法读回。可查看 [上一预发行版 v0.1.0-beta.1](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/tag/llm/gpt-py-react-v0.1.0-beta.1) 和 [GitHub Actions 开发构建](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/workflows/ci.yml?query=branch%3Allm%2Fgpt-py-react)。
 
 ![Ordiva 中文实机画面，晨光岛的第一节教学](docs/images/first-light.jpg)
 
@@ -58,4 +58,4 @@ python launcher.py
 
 **Ordiva** is an automation and defense game. Build a supply chain, combine visible decision cards and zoom out to manage up to four islands at once. Defend the beacon or take on a rival colony. Desktop hosts can invite one guest for co-op or PvP on a trusted LAN or via their own reachable HTTPS endpoint. The standalone HTML edition supports solo play, including the AI rival. No model service is needed. Extract the playtest, start the launcher or open the portable HTML, then press **Begin**. See the [English quick start](docs/PLAY.md#english-quick-start).
 
-The development build adds a second, optional guide in Frontier. Try 15×15 and seed 3 for a short supply route. Extend the network across borders with paid beacons, settle an island with a colony ship, train replacement rangers at the barracks and set up a freight route. Sentries fire up to 5 tiles and rangers up to 3. Build a wall in front of a sentry to intercept incoming fire while it shoots back. Press **K** to configure build, action and card keys. Export saves before upgrading. This build reads v1–v4 backups and writes v5. Older builds cannot open v5.
+Version 0.1.1-alpha.1 adds a second, optional guide in Frontier. Try 15×15 and seed 3 for a short supply route. Extend the network across borders with paid beacons, settle an island with a colony ship, train replacement rangers at the barracks and set up a freight route. Sentries fire up to 5 tiles and rangers up to 3. Build a wall in front of a sentry to intercept incoming fire while it shoots back. Press **K** to configure build, action and card keys. Export saves before upgrading. This build reads v1–v4 backups and writes v5. Older builds cannot open v5.

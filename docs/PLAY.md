@@ -116,7 +116,7 @@
 
 每次成功操作自动保存。四个槽位共享自建卡库，库存和进度分开。桌面默认保存到 Windows 的 `%LOCALAPPDATA%\Ordiva\world.sqlite` 或 Linux 的 `$XDG_DATA_HOME/ordiva/world.sqlite`（默认 `~/.local/share/ordiva/world.sqlite`）。Web 版保存在当前浏览器和来源，移动 HTML 文件、切换浏览器或清除站点数据可能使进度不可用。要迁移时点左上「世界与存档」，在源槽点向下箭头导出 JSON，在目标槽点向上箭头选取备份并导入。已有世界须确认覆盖。备份包含这个世界和共享自定义卡库，不含模型配置、额度和联机凭据。导入合并卡库，保留其他槽。请保管好备份，只导入可信来源的文件。本格式不读取历史分支存档。
 
-**升级前先导出备份。** 本开发版可读取同分支的 v1–v4 备份。已建成的旧实体无需重新支付，既有基地库存保留，原来共享的芯片一次性转入各自存活的主基地。旧教程的材料步骤会转到信标。v4 订单、配卡和实载货舱原样保留。v5 还保存拓荒的自动下单和卸货记录，旧版无法读回。
+**升级前先导出备份。** 本版本可读取同分支的 v1–v4 备份。已建成的旧实体无需重新支付，既有基地库存保留，原来共享的芯片一次性转入各自存活的主基地。旧教程的材料步骤会转到信标。v4 订单、配卡和实载货舱原样保留。v5 还保存拓荒的自动下单和卸货记录，旧版无法读回。
 
 拓荒、自由建造和对抗 AI 在设置中可选「离线推进」。再次读取时，按上次操作后经过的秒数每秒补算一刻，最多 300 刻，敌人也会行动。默认关闭。
 
@@ -172,7 +172,7 @@ Watch the outer world boundary and unseen dens. Purple harriers hunt loaded haul
 
 Zoom out to see up to four islands around the camera center. Select a tile across a seam or drag into the next room. **Rival colony** pits you against an economic AI. **Player duel** on desktop assigns the other seat to a human rival. Hold your capital and destroy theirs. Select a ranger and choose **Assault** on the map or in the inspector. The ranger can spend return funds to attack the specified tile. An active card resolving to hunt or defend also engages enemies along the route. The two sides share deposits but have separate stocks and sight.
 
-Use **Worlds & saves** to export a backup before upgrading. This development build reads same-branch v1–v4 backups and writes v5. Local chip stocks, production orders, installed cards and cargo from v4 are preserved. When upgrading an older world that used shared chips, its loose chips move to that side’s surviving capital. Older builds cannot read v5. Keep your original export.
+Use **Worlds & saves** to export a backup before upgrading. This version reads same-branch v1–v4 backups and writes v5. Local chip stocks, production orders, installed cards and cargo from v4 are preserved. When upgrading an older world that used shared chips, its loose chips move to that side’s surviving capital. Older builds cannot read v5. Keep your original export.
 
 Desktop hosts can invite a guest to any active world except First light. **Player duel** needs an opponent. Other modes share one team. The host controls time and stores both players’ progress. Duel saves require desktop. The portable HTML edition runs solo.
 
