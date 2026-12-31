@@ -168,6 +168,31 @@ class CoopTest(unittest.TestCase):
         restored = self.post("restore", slot=2, text=padded, rev=2, path="/api/restore")
         self.assertEqual(restored["slot"], "2")
 
+    def test_duel_guest_can_fund_only_its_own_fabricator(self):
+        self.post("new", mode="duel", slot=2, seed=3, rev=2)
+        self.start(duel=True)
+        self.post("chips", room="-1,0", auto=True, guest=True, rev=3, expected=400)
+        worker = self.post("build", kind="worker", x=13, y=0, card="logger", guest=True, rev=3)
+        tick = self.post("tick", count=12, rev=worker["rev"])
+        before = self.post("read", guest=True)["world"]["rooms"]["1,0"]
+        cmd = dict(room="1,0", guest=True, rev=tick["rev"])
+        job = self.post("chips", **cmd)
+        queued = job["world"]["rooms"]["1,0"]
+        self.assertEqual(queued["credit"], before["credit"] - 48)
+        self.assertEqual(queued["wood"], before["wood"] - 2)
+        self.assertEqual((queued["chips"], queued["chipTicks"]), (12, 24))
+        self.post("chips", **cmd, expected=409)
+        self.assertEqual(
+            self.post("chips", room="1,0", guest=True, rev=job["rev"], expected=400)["error"],
+            "chipBusy",
+        )
+        host = self.post("tick", count=24, rev=job["rev"])
+        self.assertEqual(host["world"]["rooms"]["1,0"]["chips"], 0)
+        self.assertEqual(host["world"]["rooms"]["-1,0"]["chips"], 14)
+        self.assertFalse(host["world"]["rooms"]["-1,0"]["autoChips"])
+        done = self.post("sync", guest=True, rev=job["rev"])["world"]["rooms"]["1,0"]
+        self.assertEqual((done["chips"], done["chipTicks"]), (14, 0))
+
     def test_lan_duel_separate_authority_and_real_victory(self):
         self.post("new", mode="duel", slot=2, seed=3, rev=2)
         self.assertEqual(self.post("tick", rev=3, expected=400)["error"], "awaitGuest")
@@ -197,7 +222,7 @@ class CoopTest(unittest.TestCase):
         # Simultaneous edits of independent teams do not race the shared revision.
         self.post("load", id="1", card="care", port=1, rev=3)
         g = self.post("build", x=13, y=0, kind="worker", card="logger", rev=3, guest=True)
-        self.assertEqual(g["world"]["chips"], 16)
+        self.assertEqual(g["world"]["rooms"]["1,0"]["chips"], 12)
         self.assertEqual(self.post("read")["world"]["stats"]["spent"], 0)
         self.post("build", x=14, y=0, kind="worker", rev=3, guest=True, expected=409)
         self.post("tick", rev=g["rev"], count=12)

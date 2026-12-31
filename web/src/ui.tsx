@@ -9,7 +9,7 @@ import {
 import { X, type LucideIcon } from 'lucide-react'
 import { sprite } from './art'
 import { translator, type Lang, type T } from './i18n'
-import type { Data, Price, Send, Sprite } from './model'
+import { roomName, type Data, type Price, type Room, type Send, type Sprite } from './model'
 
 export type UI = {
   t: T
@@ -38,6 +38,7 @@ export function Icon({ name, size = 30 }: { name: Sprite; size?: number }) {
         logger: [3.54, 17],
         guard: [3.54, 17],
         raider: [3.7, 17],
+        harrier: [3.1, 17],
         tower: [2.28, 26],
         wall: [2.6, 12],
         forge: [2.3, 25],
@@ -83,13 +84,19 @@ export function Tool({
     </button>
   )
 }
-export function Cost({ price, card = false }: { price: Partial<Price>; card?: boolean }) {
+export function Cost({
+  price,
+  card = false,
+}: {
+  price: Partial<Price> & { chip?: number }
+  card?: boolean
+}) {
   const { t, d } = useUI()
   return (
     <span className="cost">
       {(['credit', 'wood', 'alloy', 'chip'] as const).map((k) => {
-        const n = k === 'chip' ? (card ? d.rules.chipFee : 0) : price[k]
-        return n ? (
+        const n = k === 'chip' && card ? d.rules.chipFee : price[k]
+        return n || (k === 'chip' && n === 0) ? (
           <span key={k} title={t(k)}>
             <Icon name={k} size={21} />
             {n}
@@ -97,6 +104,45 @@ export function Cost({ price, card = false }: { price: Partial<Price>; card?: bo
         ) : null
       })}
     </span>
+  )
+}
+export function ChipWorks({ room }: { room: Room }) {
+  const { d, send, t } = useUI()
+  const r = d.rules
+  const full = room.chips + r.chipBatch > r.chipLimit
+  return (
+    <div className="chipWorks">
+      <div className="row">
+        <b>
+          {roomName(room)} · {t('chip')} {room.chips}
+        </b>
+        <small>{t('chipLimit', r.chipLimit)}</small>
+      </div>
+      <div className="row">
+        <Cost price={r.prices.chips} />
+        <small>{t('chipDuration', r.chipTime)}</small>
+      </div>
+      <button
+        className="soft"
+        disabled={room.chipTicks > 0 || full}
+        onClick={() => send({ op: 'chips', room: room.id })}
+      >
+        {room.chipTicks
+          ? t('chipProgress', r.chipBatch, room.chipTicks)
+          : full
+            ? t('chipFull')
+            : t('chips', r.chipBatch)}
+      </button>
+      <label className="row">
+        <input
+          type="checkbox"
+          checked={room.autoChips}
+          onChange={(e) => send({ op: 'chips', room: room.id, auto: e.target.checked })}
+        />
+        {t('chipAuto', r.chipTarget)}
+      </label>
+      <small>{t('chipBuffer', r.chipReserve.credit, r.chipReserve.wood)}</small>
+    </div>
   )
 }
 export function Modal({

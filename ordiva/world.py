@@ -12,6 +12,16 @@ STOCK_LIMIT = 999
 FULL = 48
 MINE = 64
 WOOD = 4
+DEPLOY_REACH = 3
+START_CHIPS = 14
+OUTPOST_CHIPS = 4
+# Limit stored fabrication, never the number of already installed cards.
+CHIP_LIMIT = 16
+CHIP_BATCH = 2
+CHIP_TIME = 24
+CHIP_TARGET = 4
+CHIP_RESERVE = {"credit": 100, "wood": 2}
+WORLD_VERSION = 3
 NODE_MAX = {"crystal": 192, "tree": 12}
 # Construction costs include the mobile's starting wallet. Data is shared
 # with React in the rules response, so changing a price changes its tooltip.
@@ -24,12 +34,14 @@ BLUEPRINTS = {
     "beacon": {"credit": 95, "wood": 4, "alloy": 3, "hp": 140, "sight": 10},
     "core": {"hp": 180, "sight": 8},
     "raider": {"hp": 30, "sight": 6, "range": 1},
+    "harrier": {"hp": 30, "sight": 6, "range": 1},
 }
-MOBILE = ("worker", "guard", "raider")
+WILD = ("raider", "harrier")
+MOBILE = ("worker", "guard", *WILD)
 LAYERS = ("credit", "wood", "alloy")
 PRICES = {
     "smelt": {"credit": 28, "wood": 2},
-    "chips": {"credit": 30, "wood": 1},
+    "chips": {"credit": 48, "wood": 2},
     "repair": {"credit": 12},
     "expand": {"credit": 125, "wood": 6, "alloy": 2},
 }
@@ -215,11 +227,31 @@ def _land(cx, cy, rng, starter):
     ]
 
 
+def upgrade_world(g):
+    """Move an old team's stock once, without multiplying it across its colonies."""
+    version = g["version"]
+    check(integer(version, 1, WORLD_VERSION), "version")
+    if version == WORLD_VERSION:
+        return
+    battle = g["mode"] in BATTLES
+    check(version == (2 if battle else 1), "version")
+    for room in g["rooms"].values():
+        check(not {"chips", "chipTicks", "autoChips"}.intersection(room), "version")
+        room.update(chips=0, chipTicks=0, autoChips=False)
+    for side in CAPITALS if battle else ("me",):
+        stock = account(g, side).pop("chips")
+        check(integer(stock, 0, STOCK_LIMIT), "version")
+        base = g["rooms"][capital(g, side)]
+        if base["core"]:
+            base["chips"] = stock
+    g["version"] = WORLD_VERSION
+
+
 def fresh(mode="tutorial", seed=1, library=None):
     check(mode in MODES and integer(seed, 0, 2**31 - 1))
     span = 0 if mode == "tutorial" else 1
     g = {
-        "version": 1,
+        "version": WORLD_VERSION,
         "seed": seed,
         "mode": mode,
         "radius": HALF + SIZE * span,
@@ -229,7 +261,6 @@ def fresh(mode="tutorial", seed=1, library=None):
         "rooms": {},
         "tiles": [],
         "blueprints": {},
-        "chips": 18,
         "wave": 0,
         "nextWave": 155 if mode == "frontier" else None,
         "target": 4 if mode == "frontier" else 3,
@@ -257,6 +288,9 @@ def fresh(mode="tutorial", seed=1, library=None):
                 "credit": 0,
                 "wood": 0,
                 "alloy": 0,
+                "chips": 0,
+                "chipTicks": 0,
+                "autoChips": False,
                 "custom": {},
             }
     if mode in BATTLES:
@@ -272,9 +306,7 @@ def fresh(mode="tutorial", seed=1, library=None):
                 if room_id(*pos(t)) == west["id"]
             ]
         )
-        g["version"] = 2
         g["opponent"] = {
-            "chips": g["chips"],
             "stats": g["stats"].copy(),
             "blueprints": {},
             "seen": [],
@@ -284,14 +316,14 @@ def fresh(mode="tutorial", seed=1, library=None):
         for side, rid in CAPITALS.items():
             base = g["rooms"][rid]
             core = add_unit(g, "core", *pos(base), rid, side=side)
-            base.update(core=core["id"], credit=395)
+            base.update(core=core["id"], credit=395, chips=START_CHIPS)
         return g
     base = g["rooms"]["0,0"]
     core = add_unit(g, "core", base["x"], base["y"], base["id"])
-    base.update(core=core["id"], credit=285 if span == 0 else 395)
+    base.update(core=core["id"], credit=285 if span == 0 else 395, chips=START_CHIPS)
     if span == 0:
         miner = add_unit(g, "worker", core["x"] - 1, core["y"], base["id"], "miner")
-        g["chips"] -= FEE
+        base["chips"] -= FEE
         # An initial route preview, computed again when execution starts.
         mineral = next(t for t in g["tiles"] if pos(t) == (-3, -1))
         miner["path"] = (

@@ -33,7 +33,7 @@ class FoundryTest(unittest.TestCase):
 
     def test_auto_refill_and_cooldown(self):
         f = self.g["units"][self.forge]
-        chips = self.g["chips"]
+        chips = self.room["chips"]
         self.install()
         credit = self.room["credit"]
         self.sim.advance(6)
@@ -48,7 +48,7 @@ class FoundryTest(unittest.TestCase):
         self.sim.run(dict(op="recycle", room="0,0", name="日光玻璃"))
         self.sim.advance(1)
         self.assertEqual(self.room["custom"]["日光玻璃"], 2)
-        self.assertEqual(self.g["chips"], chips - 2)
+        self.assertEqual(self.room["chips"], chips - 2)
         self.assertEqual(self.g["stats"]["forged"], 0)
 
     def test_shortage_is_atomic_and_resumes_via_local_port(self):
@@ -86,15 +86,15 @@ class FoundryTest(unittest.TestCase):
             )
         self.g["library"]["user9"] = GLASS
         del self.g["blueprints"]["日光玻璃"]
-        before = self.g["chips"]
+        before = self.room["chips"]
         with self.assertRaisesRegex(Invalid, "missingRecipe"):
             self.sim.run(dict(op="load", id=self.forge, port=0, card="user9"))
-        self.assertEqual(before, self.g["chips"])
+        self.assertEqual(before, self.room["chips"])
 
     def test_output_is_local_and_does_not_exceed_storage(self):
         site = self.g["rooms"]["1,0"]
         site["core"] = self.sim.add("core", (site["x"], site["y"]), "1,0")["id"]
-        site.update(credit=100, wood=2)
+        site.update(credit=100, wood=2, chips=4)
         self.forge = self.sim.add("forge", (14, 0), "1,0")["id"]
         self.install({**GLASS, "rules": [dict(when="always", n=0, do="make", recipe="日光玻璃")]})
         site["custom"]["日光玻璃"] = 998

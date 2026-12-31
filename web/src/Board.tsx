@@ -5,7 +5,8 @@ import { cells, glint, glow, makeLand, project, sky } from './terrain'
 import {
   distance,
   keyOf,
-  placeError,
+  coverage,
+  movable,
   roomOf,
   roomName,
   same,
@@ -287,12 +288,30 @@ export function Board(props: BoardProps) {
       c.scale(s, s)
       const tiles = new Map(g.tiles.map((t) => [keyOf(t), t]))
       const all = Object.values(g.units)
+      const own = all.filter((u) => u.side === 'me')
       const units = new Map(all.map((u) => [keyOf(u), u]))
       const actor = selected && units.get(keyOf(selected))
       const visible = all.filter((u) => shown.has(roomOf(u)))
       const inReach = (a: Point, keys: 'sight' | 'range') =>
         all.some((u) => u.side === 'me' && distance(a, u) <= (rules.plans[u.kind][keys] ?? -1))
       const blockers = new Set([...units.keys(), ...tiles.keys()])
+      if (build && build.kind !== 'worker' && build.kind !== 'guard') {
+        // Preserve the last dock in the placement preview just as Game.build does.
+        for (const base of own.filter((u) => u.kind === 'core')) {
+          const docks = [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ]
+            .map(([dx, dy]) => keyOf({ x: base.x + dx, y: base.y + dy }))
+            .filter((key) => {
+              const occupant = units.get(key)
+              return !tiles.has(key) && (!occupant || movable(occupant) || occupant.side === 'wild')
+            })
+          if (docks.length === 1) blockers.add(docks[0])
+        }
+      }
       for (const cell of list) {
         const { px, py } = cell
         const key = keyOf(cell),
@@ -330,10 +349,11 @@ export function Board(props: BoardProps) {
           diamond(c, match || unit?.kind === 'core' ? '#ffe1716f' : '#15445258')
         }
         if (build) {
-          const error = placeError(g, build.kind, cell, blockers.has(key), seen.has(key))
-          if (!error) diamond(c, '#e1ffd934', 45, 22.5, 0, '#f2ffe98f', 1.9)
+          const zone = !blockers.has(key) && coverage(g, rules, build.kind, cell, own, seen.has(key))
+          if (zone === 'beacon') diamond(c, '#25d8d87c', 45, 22.5, 0, '#9cffff', 2.3)
+          else if (zone) diamond(c, '#e1ffd934', 45, 22.5, 0, '#f2ffe98f', 1.9)
           if (active)
-            diamond(c, error ? '#f864548c' : '#6afdbd94', 47, 23, 0, error ? '#ff6055' : '#fff', 4)
+            diamond(c, zone ? '#6afdbd94' : '#f864548c', 47, 23, 0, zone ? '#fff' : '#ff6055', 4)
         } else if (active || picked) {
           diamond(
             c,
@@ -350,8 +370,7 @@ export function Board(props: BoardProps) {
           const [ax, ay] =
             old && distance(old, unit) === 1 ? project(old.x - unit.x, old.y - unit.y) : [0, 0]
           c.translate(ax * (1 - motion), ay * (1 - motion))
-          const size =
-            unit.kind === 'worker' || unit.kind === 'guard' || unit.kind === 'raider' ? 20 : 37
+          const size = unit.kind === 'worker' || unit.kind === 'guard' || unit.side === 'wild' ? 20 : 37
           oval(c, '#274c443e', 2, 3, size * 1.2, size * 0.43)
           oval(c, '#153c4452', 0, 1, size, size * 0.4)
           if (unit.side !== 'me' || picked)
@@ -413,7 +432,7 @@ export function Board(props: BoardProps) {
             py += y * (1 - motion)
           }
           c.translate(px, py)
-          const mobile = u.kind === 'worker' || u.kind === 'guard' || u.kind === 'raider'
+          const mobile = u.kind === 'worker' || u.kind === 'guard' || u.side === 'wild'
           if (mobile) c.translate(0, Math.sin(t * 3 + Number(u.id)) * 1.6 - 2)
           if (u.kind === 'beacon') glow(c, '#36ffcbab', 0, -67, 80)
           paint(c, unitSprite(u, g))
@@ -481,6 +500,7 @@ export function Board(props: BoardProps) {
           wall: 43,
           core: 73,
           raider: 50,
+          harrier: 50,
           beacon: 91,
           forge: 63,
           tower: 73,

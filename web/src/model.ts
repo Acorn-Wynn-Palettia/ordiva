@@ -1,7 +1,8 @@
 export type Point = { x: number; y: number }
 export type Cell = [number, number]
 export type TileKind = 'tree' | 'crystal' | 'rock' | 'water'
-export type Kind = 'worker' | 'tower' | 'wall' | 'forge' | 'guard' | 'beacon' | 'core' | 'raider'
+export type Kind =
+  'worker' | 'tower' | 'wall' | 'forge' | 'guard' | 'beacon' | 'core' | 'raider' | 'harrier'
 export type Sprite = Kind | TileKind | 'logger' | 'chip' | 'alloy' | 'wood' | 'token' | 'credit' | 'site'
 export type Mode = 'tutorial' | 'frontier' | 'peaceful' | 'rival' | 'duel'
 export type Status = 'playing' | 'won' | 'lost' | 'endless'
@@ -35,6 +36,9 @@ export type Room = Point & {
   credit: number
   wood: number
   alloy: number
+  chips: number
+  chipTicks: number
+  autoChips: boolean
   custom: Record<string, number>
 }
 export type World = {
@@ -49,7 +53,6 @@ export type World = {
   units: Record<string, Unit>
   tiles: Tile[]
   seen: string[]
-  chips: number
   lesson: number
   wave: number
   nextWave: number | null
@@ -71,6 +74,13 @@ export type Rules = {
   operations: Partial<Record<Kind, string[]>>
   common: string[]
   chipFee: number
+  chipBatch: number
+  chipLimit: number
+  chipTime: number
+  chipTarget: number
+  chipReserve: { credit: number; wood: number }
+  outpostChips: number
+  deployReach: number
   lessons: string[]
   fuel: number
   presets: string[]
@@ -114,13 +124,17 @@ export const same = (a: Point, b: Point) => a.x === b.x && a.y === b.y
 export const movable = (u: Unit) => u.kind === 'worker' || u.kind === 'guard'
 export const roomName = (room: Room) => String.fromCharCode(66 + region(room.cx)) + (region(room.cy) + 2)
 
-export function placeError(g: World, kind: Kind, p: Point, occupied: boolean, seen: boolean) {
+export function coverage(g: World, rules: Rules, kind: Kind, p: Point, own: Unit[], seen: boolean) {
   const r = g.rooms[roomOf(p)]
-  if (!r?.core || r.enemy) return 'noBase'
-  if (occupied) return 'occupied'
-  if (!seen && g.mode !== 'tutorial') return 'fog'
-  if ((kind === 'worker' || kind === 'guard') && distance(p, r) > 3) return 'nearBase'
-  if (kind === 'beacon' && Object.values(g.units).some((u) => u.kind === 'beacon' && u.home === r.id))
-    return 'oneBeacon'
-  return ''
+  if (!r?.core || r.enemy || (!seen && g.mode !== 'tutorial')) return
+  const beacon = own.find((u) => u.kind === 'beacon' && u.home === r.id)
+  if (kind === 'worker' || kind === 'guard') {
+    if (distance(p, r) <= rules.deployReach) return 'base'
+    if (beacon && distance(p, beacon) <= rules.deployReach) return 'beacon'
+    return
+  }
+  if (kind === 'beacon' && beacon) return
+  if (g.mode === 'tutorial' || distance(p, r) <= rules.plans.core.sight) return 'base'
+  if (beacon && distance(p, beacon) <= rules.plans.beacon.sight) return 'beacon'
+  if (own.some((u) => distance(u, p) <= rules.plans[u.kind].sight)) return 'scout'
 }

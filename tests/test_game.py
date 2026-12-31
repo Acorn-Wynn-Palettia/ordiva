@@ -124,16 +124,16 @@ class RulesTest(unittest.TestCase):
     def test_immutable_card_registration_and_ports(self):
         rules = [{"when": "always", "n": 0, "do": "local1"}]
         card = {"name": "Chain", "target": "worker", "rules": rules}
-        initial = self.g["chips"]
+        initial = self.room["chips"]
         cardid = self.sim.run({"op": "register", "text": json.dumps(card)})
-        self.assertEqual(self.g["chips"], initial)
+        self.assertEqual(self.room["chips"], initial)
         for port, key in enumerate([cardid, "logger"]):
             self.sim.run({"op": "load", "id": "2", "port": port, "card": key})
         self.sim.run({"op": "tick"})
         self.assertEqual(self.worker["trace"], [("2", 0), ("2", 1)])
         self.assertEqual(self.worker["status"], "fell")
         self.sim.run({"op": "tick", "count": 20})
-        self.assertEqual(self.g["chips"], initial - 2 * FEE)
+        self.assertEqual(self.room["chips"], initial - 2 * FEE)
         self.assertGreater(self.g["stats"]["timber"], 0)
         self.sim.run({"op": "load", "id": "2", "port": 1, "card": cardid})
         before = self.worker["fuel"]

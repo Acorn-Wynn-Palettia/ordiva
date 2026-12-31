@@ -9,18 +9,24 @@ from .world import (
     BLUEPRINTS,
     CAPACITY,
     CAPITALS,
+    CHIP_BATCH,
+    CHIP_LIMIT,
+    CHIP_TIME,
     FULL,
     LESSONS,
     MINE,
     MOBILE,
     NODE_MAX,
     STOCK_LIMIT,
+    WILD,
     WOOD,
+    WORLD_VERSION,
     account,
     fresh,
     inside,
     pos,
     room_id,
+    upgrade_world,
 )
 
 MAX_BYTES = 1024 * 1024
@@ -74,7 +80,8 @@ def _unit(sim, uid, u, ids, fields):
     check(u.keys() == fields and u["id"] == uid and str(int(uid)) == uid)
     check(1 <= int(uid) <= sim.g["seq"])
     kind, home = u["kind"], u["home"]
-    own = kind != "raider"
+    own = kind not in WILD
+    check(kind != "harrier" or sim.g["mode"] != "tutorial")
     if sim.g["mode"] in BATTLES:
         check(own and u["side"] in CAPITALS)
     else:
@@ -128,7 +135,6 @@ def _unit(sim, uid, u, ids, fields):
 
 def _validate_team(sim, w, tick):
     g = sim.g
-    check(integer(w["chips"], 0, STOCK_LIMIT))
     for name, spec in w["blueprints"].items():
         check(spec.keys() == {"credit", "wood", "value", "owner"})
         sim.recipe({"name": name, **spec}, g["rooms"][spec["owner"]])
@@ -161,10 +167,12 @@ def _validate_team(sim, w, tick):
 
 def _restore(payload, existing):
     check(payload.keys() == {"format", "version", "world", "stocks", "cards", "away"})
-    check(payload["format"] == "ordiva-save" and integer(payload["version"], 1, 2))
+    check(payload["format"] == "ordiva-save" and integer(payload["version"], 1, WORLD_VERSION))
     w = payload["world"]
+    check(payload["version"] == w["version"])
+    upgrade_world(w)
     g = fresh(w["mode"], w["seed"])
-    check(w.keys() == g.keys() - TRANSIENT and payload["version"] == g["version"])
+    check(w.keys() == g.keys() - TRANSIENT)
     battle = g["mode"] in BATTLES
     if battle:
         check(w["opponent"].keys() == g["opponent"].keys())
@@ -204,11 +212,20 @@ def _restore(payload, existing):
         for k in ("id", "cx", "cy", "x", "y"):
             check(type(r[k]) is type(base[k]) and r[k] == base[k])
         check(integer(r["credit"], 0, CAPACITY))
+        check(integer(r["chipTicks"], 0, CHIP_TIME) and type(r["autoChips"]) is bool)
+        # Old capitals may still be spending a legacy stock above the production ceiling.
+        limit = CHIP_LIMIT - CHIP_BATCH if r["chipTicks"] else STOCK_LIMIT
+        check(integer(r["chips"], 0, limit))
         if r["core"] is not None:
             side = w["units"][r["core"]]["side"]
             check(r["custom"].keys() <= account(g, side)["blueprints"].keys())
         else:
-            check(not r["custom"] and not any(r[k] for k in ("credit", "wood", "alloy")))
+            check(
+                not r["custom"]
+                and not any(
+                    r[k] for k in ("credit", "wood", "alloy", "chips", "chipTicks", "autoChips")
+                )
+            )
         check(
             all(integer(n, 0, STOCK_LIMIT) for n in (r["wood"], r["alloy"], *r["custom"].values()))
         )

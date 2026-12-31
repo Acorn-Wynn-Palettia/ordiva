@@ -35,10 +35,11 @@ import {
 import { Board } from './Board'
 import { CardsDialog } from './CardsDialog'
 import { Help, Inspector, Lab, LayersDialog, Log, Outcome, Settings, WorldMap, Worlds } from './Panels'
-import { Icon, Tool, Context, Cost, cardName, useUI } from './ui'
+import { Icon, Tool, Context, Cost, ChipWorks, cardName, useUI } from './ui'
 import { translator, type Lang } from './i18n'
 import {
   available,
+  coverage,
   distance,
   movable,
   keyOf,
@@ -335,6 +336,7 @@ function App() {
   }
   function buildWith(tool: ToolName) {
     if (!d || finished) return
+    setToast(undefined)
     const kind: Kind = tool === 'logger' || tool === 'miner' ? 'worker' : tool
     const key = d.world.mode === 'tutorial' ? (kind === 'worker' ? tool : d.rules.defaults[kind]) : null
     pick(undefined)
@@ -435,6 +437,7 @@ function App() {
     data = d,
     world = g
   const orderer = order ? g.units[order.id] : undefined
+  const placementRoom = (hover && g.rooms[roomOf(hover)]) || room
   const hasInspector = !!cell && !build && !orderer
   async function selectCell(p: Point) {
     if (popover) {
@@ -443,6 +446,24 @@ function App() {
     }
     const target = Object.values(world.units).find((u) => same(u, p))
     if (build) {
+      const site = world.rooms[roomOf(p)]
+      if (
+        site?.core &&
+        !site.enemy &&
+        (build.kind === 'worker' || build.kind === 'guard') &&
+        (world.mode === 'tutorial' || world.seen.includes(keyOf(p))) &&
+        !coverage(
+          world,
+          data.rules,
+          build.kind,
+          p,
+          Object.values(world.units).filter((u) => u.side === 'me'),
+          true
+        )
+      ) {
+        notify(t('nearBase'), true)
+        return
+      }
       const res = await send({ op: 'build', kind: build.kind, card: build.card, ...p })
       if (res) {
         setBuild(undefined)
@@ -506,7 +527,7 @@ function App() {
       <Icon name={k} size={33} />
       <span>
         <small>{t(k)}</small>
-        <b>{r.enemy && k !== 'chip' && k !== 'token' ? '?' : n.toLocaleString(lang)}</b>
+        <b>{r.enemy && k !== 'token' ? '?' : n.toLocaleString(lang)}</b>
       </span>
     </button>
   )
@@ -584,18 +605,13 @@ function App() {
             {resource('credit', r.credit)}
             {resource('wood', r.wood)}
             {resource('alloy', r.alloy)}
-            {resource('chip', g.chips)}
+            {resource('chip', r.chips)}
             {d.host?.enabled && resource('token', d.host.tokens)}
             {['credit', 'wood', 'alloy', 'chip', 'token'].includes(popover) && (
               <div className="surface resourceTip">
                 <b>{t(popover)}</b>
                 <p>{t(popover + 'Tip')}</p>
-                {popover === 'chip' && room.core && !room.enemy && (
-                  <button className="soft" onClick={() => send({ op: 'chips', room: room.id })}>
-                    {t('chips')}
-                    <Cost price={d.rules.prices.chips} />
-                  </button>
-                )}
+                {popover === 'chip' && room.core && !room.enemy && <ChipWorks room={room} />}
               </div>
             )}
           </div>
@@ -738,8 +754,21 @@ function App() {
               <Tool className="circle" icon={X} label={t('cancel')} onClick={cancel} />
             </div>
             <p>
-              {t(build.kind === 'worker' || build.kind === 'guard' ? 'buildNear' : 'chooseSpot')}
+              {t(
+                build.kind === 'worker' || build.kind === 'guard'
+                  ? 'buildNear'
+                  : g.mode === 'tutorial'
+                    ? 'chooseSpot'
+                    : 'buildSight',
+                d.rules.deployReach
+              )}
               {build.card === null && d.rules.operations[build.kind] ? ' · ' + t('static') : ''}
+              {build.card && placementRoom.core && !placementRoom.enemy && g.mode !== 'tutorial' && (
+                <span className={placementRoom.chips < d.rules.chipFee ? 'danger' : ''}>
+                  {' · '}
+                  {roomName(placementRoom)} {t('chip')} {placementRoom.chips}
+                </span>
+              )}
             </p>
             {d.rules.operations[build.kind] && (
               <label className="row">

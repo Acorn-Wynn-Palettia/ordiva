@@ -33,7 +33,7 @@ import {
   Anvil,
   Hand,
 } from 'lucide-react'
-import { Cost, Icon, Modal, NumberField, Tool, cardName, useUI } from './ui'
+import { ChipWorks, Cost, Icon, Modal, NumberField, Tool, cardName, useUI } from './ui'
 import {
   distance,
   keyOf,
@@ -513,7 +513,7 @@ type MapProps = {
 }
 export function WorldMap({ room, go, locate, dispatch, active, ordering }: MapProps) {
   const {
-    d: { world: g },
+    d: { world: g, rules },
     t,
   } = useUI()
   const mobile = Object.values(g.units).filter((u) => u.side === 'me' && movable(u))
@@ -661,7 +661,8 @@ export function WorldMap({ room, go, locate, dispatch, active, ordering }: MapPr
                 <button key={r.id} className="choice row wraps" onClick={() => locate(g.units[r.core!])}>
                   <House size={16} />
                   <b>{roomName(r)}</b>
-                  <Cost price={{ credit: r.credit, wood: r.wood, alloy: r.alloy }} />
+                  <Cost price={{ credit: r.credit, wood: r.wood, alloy: r.alloy, chip: r.chips }} />
+                  {r.chipTicks > 0 && <small>{t('chipProgress', rules.chipBatch, r.chipTicks)}</small>}
                 </button>
               ))}
             <h3>
@@ -865,18 +866,21 @@ export function Inspector({
           </div>
         )}
         {!r.enemy && !r.core && (surveyor || (atSite && (!u || (own && movableUnit)))) && (
-          <button
-            className="primary"
-            onClick={async () => {
-              if (await send({ op: 'expand', room: r.id, id: surveyor ? u?.id : undefined })) {
-                exit()
-                notify(t('settled'))
-              }
-            }}
-          >
-            <Flag size={16} />
-            {t('expand')} <Cost price={prices.expand} />
-          </button>
+          <div className="stack tight">
+            <button
+              className="primary"
+              onClick={async () => {
+                if (await send({ op: 'expand', room: r.id, id: surveyor ? u?.id : undefined })) {
+                  exit()
+                  notify(t('settled'))
+                }
+              }}
+            >
+              <Flag size={16} />
+              {t('expand')} <Cost price={prices.expand} />
+            </button>
+            <small>{t('settlementChips', d.rules.outpostChips)}</small>
+          </div>
         )}
         {u && plan && (
           <>
@@ -937,13 +941,7 @@ export function Inspector({
             </div>
             {own && (
               <>
-                {u.kind === 'core' && (
-                  <button className="soft" onClick={() => send({ op: 'chips', room: u.home })}>
-                    <Icon name="chip" size={19} />
-                    {t('chips')}
-                    <Cost price={prices.chips} />
-                  </button>
-                )}
+                {u.kind === 'core' && <ChipWorks room={r} />}
                 {u.kind === 'forge' && (
                   <button className="soft" disabled={!!u.cool} onClick={() => command('smelt')}>
                     <Anvil size={16} />

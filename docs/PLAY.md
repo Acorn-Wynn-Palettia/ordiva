@@ -31,7 +31,9 @@
 
 ## 用卡片组织协作
 
-- 点击机器的 0 号端口，选择卡片并装载。每次装载每端口 2 芯片，卸载不返还，执行不重复收费。选基地可用 30 晶币和 1 木材制作 4 芯片。
+- 点击机器的 0 号端口，选择卡片并装载。每次安装或换卡从**所属基地**扣 2 枚芯片。机器出岛后仍从原基地扣。卸载不返还，运行不重复扣芯片。卡库上方显示实际付款岛和库存。
+- 主基地有 14 枚启动芯片，晨光岛的采晶机已用 2 枚。点顶部芯片或选基地，用 48 晶币和 2 木材预付一批，24 刻后得到 2 枚。每岛同时只能做一批，最多备货到 16 枚。已装的卡片不占库存。
+- 可逐岛勾选「自动补到 4 枚」。存量可再补一整批且扣完后还剩至少 100 晶币、2 木材时开工。关掉自动补货后，已付费的批次继续完成。各岛可以并行生产。
 - 每刻重新从 0 号卡的第一行开始，执行首个匹配动作。编辑副本只改变新卡，装载后才影响机器。可添加、排序条件，末行始终是默认动作。
 - 例子是给基地 1 号端口装「均衡采运」，给多台采运机 0 号端口装「请示基地」。即使基地本身待命，机器也会依照基地提供的规则行动。检查器显示上次调用路径。1、2 号端口也可在同一台机器内组合。循环调用被拦截。
 - 在卡库的「模型制卡」中选择机型。可复制提示词到外部模型并粘贴单张 JSON，或使用自有兼容接口、本地服务。主机方式需运营者另行配置。只有主机成功产出有效草稿扣游戏内额度，外部服务商可另行收费。外部模型需自行准备。
@@ -43,7 +45,11 @@
 
 选中巡卫机，打开世界地图，在右侧选择房间后点「前往旗标」。也可以下达手动指令后用地图或方向键切换房间并点选落脚格。切换房间会保留正在下令的单位。世界地图能查看基地库存，点击基地或移动单位即可定位。
 
-巡卫机抵达旗标或附近两步内后，点旗标或巡卫机并选择「建立基地」。原基地支付 125 晶币、6 木材、2 合金。旗标上的己方移动单位会让到相邻空格，没位置时先清出一格。新基地获得 80 晶币和这台巡卫机，各基地库存独立。拓荒模式要求主岛保有信标、至少两座基地并消灭四波敌人。自由建造只在主动召来敌人时发生袭击。
+巡卫机抵达旗标或附近两步内后，点旗标或巡卫机并选择「建立基地」。原基地支付 125 晶币、6 木材、2 合金。旗标上的己方移动单位会让到相邻空格，没位置时先清出一格。新基地获得 80 晶币、4 枚本地芯片和这台巡卫机。各岛分别记账。
+
+**信标中继**　采运机和巡卫机可在本岛基地或本岛信标三步内部署。建筑需要在己方已建基地的岛上，并在当前视野内。派巡卫机侦察也能选址。每岛可放一个信标，持续提供十步视野。放置时青色标出信标扩展的范围。失去中继后已部署的机器仍能行动。
+
+拓荒模式要求主岛保有信标、至少两座基地并消灭四波敌人。自由建造只在主动召来敌人时发生袭击。两者从第二波起每波有一台紫色劫掠者优先截击载货采运机。红色袭击者仍会扑向信标和基地。留意运输线上的防守空隙。
 
 ## 操作和存档
 
@@ -51,15 +57,17 @@
 
 每次成功操作自动保存。四个槽位共享自建卡库，库存和进度分开。桌面默认保存到 Windows 的 `%LOCALAPPDATA%\Ordiva\world.sqlite` 或 Linux 的 `$XDG_DATA_HOME/ordiva/world.sqlite`（默认 `~/.local/share/ordiva/world.sqlite`）。Web 版保存在当前浏览器和来源，移动 HTML 文件、切换浏览器或清除站点数据可能使进度不可用。要迁移时点左上「世界与存档」，在源槽点向下箭头导出 JSON，在目标槽点向上箭头选取备份并导入。已有世界须确认覆盖。备份包含这个世界和共享自定义卡库，不含模型配置、额度和联机凭据。导入合并卡库，保留其他槽。请保管好备份，只导入可信来源的文件。本格式不读取历史分支存档。
 
+**从 Beta 1 升级**　更新前先导出备份。此开发版会把本分支旧版各方的共享芯片转入仍存活的主基地。既有前哨从零库存开始，已装卡不变，超过 16 枚的旧库存可以继续使用。新版保存后旧版无法读回，回到 Beta 1 时请使用原备份。
+
 拓荒、自由建造和对抗 AI 在设置中可选「离线推进」。再次读取时，按上次操作后经过的秒数每秒补算一刻，最多 300 刻，敌人也会行动。默认关闭。
 
 ## 与另一座基地对抗
 
-新建「对抗 AI 势力」可在桌面或独立 HTML 中游玩。桌面另有「双人对抗」，新建后点「邀请对手」开房。房主从 A2、对手从 C2 起步。双方各有 395 晶币和 18 芯片。已开拓的基地独立记库存，同阵营共用芯片。双方可以采同一处矿、争夺中岛 B2，主基地先被摧毁的一方落败。
+新建「对抗 AI 势力」可在桌面或独立 HTML 中游玩。桌面另有「双人对抗」，新建后点「邀请对手」开房。房主从 A2、对手从 C2 起步。双方各有 395 晶币和 14 枚芯片。双方可以采同一处矿、争夺中岛 B2，主基地先被摧毁的一方落败。
 
-- 选巡卫机，在世界地图点「进攻」加敌岛名，或在检查器点「出击」后选择目标格。出击沿途自动开火，抵达射程后驻守。目标是位置，敌人移动后不会被隔空跟踪。出击可动用返程行动金。可主动补给或召回，行动金不足时进入返航。
+- 选巡卫机，在世界地图点「进攻」加敌岛名，或在检查器点「出击」后选择目标格。巡卫机会攻击该格并驻守，目标移动后不会被隔空跟踪。自动模式下卡片命中追击或守卫时，还会沿途接敌。出击可动用返程行动金。可主动补给或召回，行动金不足时进入返航。
 - 敌方基地位置以红色标识。双方主岛位置公开，其他敌军及前哨依赖当前视野。攻下非主基地会清空该岛库存、移除所属设施，幸存机器会退回所属阵营的主岛。旗标可重新争夺。
-- AI 也会采集、制造、侦察、建前哨并派兵。双人合作可以共同迎战 AI，双人对抗由另一名玩家控制敌方。对抗局没有信标胜利或胜后续玩。
+- AI 会为熔炉配卡、调整采运分工，并根据眼前的防线选择前哨、增援或回防。双人合作可以共同迎战 AI，双人对抗由另一名玩家控制敌方。对抗局没有信标胜利或胜后续玩。
 
 ## 邀请另一名玩家
 
@@ -88,9 +96,15 @@ Drag to pan, use the wheel or pinch to zoom. Space toggles the clock, period ste
 
 Register a recipe in **Materials lab**, choose a foundry, then **Automate**. Adjust the target stock, save and install the card in port 0. Each batch uses the same ingredients as manual production and shares the six-tick smelting cooldown.
 
-Zoom out to see up to four islands around the camera center. Select a tile across a seam or drag into the next room. **Rival colony** pits you against an economic AI. **Player duel** on desktop assigns the other seat to a human rival. Hold your capital and destroy theirs. Select a ranger and choose **Assault** on the map or in the inspector. The ranger can spend return funds and engages along the route. The two sides share deposits but have separate stocks, chips and sight.
+**Local chips** come from a machine’s home base, even when it travels. Start with 14 chips at the capital and 4 at each new outpost. Select the chip counter or a base to pay 48 credits and 2 timber for 2 chips in 24 ticks. Each base makes one batch at a time and can stock up to 16. Installed cards consume no further chips. Optional automatic restocking aims for 4 and leaves at least 100 credits and 2 timber after payment. Turning it off lets paid batches finish.
 
-Use **Worlds & saves** to back up a world. Desktop hosts can invite a guest to any active non-tutorial world. **Player duel** needs an opponent. Other modes share one team. The host controls time and stores both players’ progress. Duel saves require desktop. The portable HTML edition runs solo.
+**Beacons** let you deploy machines within 3 steps of the local beacon or base. Build structures in live friendly sight on a settled island. Use scouts or extend sight by placing a beacon with a 10-step radius. Teal highlights its reach. In Frontier and Free build, watch for purple harriers intercepting loaded haulers from wave two onward.
+
+Zoom out to see up to four islands around the camera center. Select a tile across a seam or drag into the next room. **Rival colony** pits you against an economic AI. **Player duel** on desktop assigns the other seat to a human rival. Hold your capital and destroy theirs. Select a ranger and choose **Assault** on the map or in the inspector. The ranger can spend return funds to attack the specified tile. An active card resolving to hunt or defend also engages enemies along the route. The two sides share deposits but have separate stocks and sight.
+
+Use **Worlds & saves** to export a backup before upgrading. The development build moves each side’s old shared chips to its surviving capital, preserving installations and excess stock. Existing outposts start with no loose chips. Beta 1 cannot read upgraded saves. Keep your original export.
+
+Desktop hosts can invite a guest to any active non-tutorial world. **Player duel** needs an opponent. Other modes share one team. The host controls time and stores both players’ progress. Duel saves require desktop. The portable HTML edition runs solo.
 
 - On a trusted private network choose **LAN co-op** or **LAN duel** and your private IPv4. Never publish this plain HTTP port.
 - For **Internet**, enter a reachable domain or IPv4 with external port (default 443) and a local guest port. Direct HTTPS needs `ORDIVA_TLS_CERT` and `ORDIVA_TLS_KEY` pointing to a trusted PEM certificate chain and protected, unencrypted private key before launch. Alternatively, use a local HTTPS reverse proxy to the guest port on 127.0.0.1 and preserve Host and Origin. Never forward the owner port. Arrange routing and firewall access yourself.

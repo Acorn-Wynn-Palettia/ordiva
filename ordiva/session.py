@@ -7,7 +7,18 @@ from . import VERSION
 from .backup import export_save, restore_save
 from .cards import PRESETS, check, integer
 from .game import RULES, Game
-from .world import BATTLES, HALF, MODES, NODE_MAX, account, capital, fresh, pos, sight
+from .world import (
+    BATTLES,
+    HALF,
+    MODES,
+    NODE_MAX,
+    account,
+    capital,
+    fresh,
+    pos,
+    sight,
+    upgrade_world,
+)
 
 SLOTS = 4
 AWAY_MAX = 300
@@ -16,7 +27,7 @@ AWAY_MAX = 300
 def initial():
     g = fresh(seed=3)
     return {
-        "schema": 1,
+        "schema": 2,
         "rev": 0,
         "slot": "0",
         "saves": {"0": g},
@@ -28,7 +39,10 @@ def initial():
 
 def load(serialized):
     book = json.loads(serialized) if serialized else initial()
-    check(book["schema"] == 1, "version")
+    check(integer(book["schema"], 1, 2), "version")
+    for g in book["saves"].values():
+        upgrade_world(g)
+    book["schema"] = 2
     return book
 
 
@@ -77,6 +91,9 @@ def player_view(g, side="me"):
                 "credit": 0,
                 "wood": 0,
                 "alloy": 0,
+                "chips": 0,
+                "chipTicks": 0,
+                "autoChips": False,
                 "custom": {},
                 "core": core["id"] if visible else None,
                 "enemy": visible or rid == view["enemyCapital"],
@@ -87,6 +104,11 @@ def player_view(g, side="me"):
     view["effects"] = []
     for fx in g["effects"]:
         if tuple(fx["p"]) not in live or (fx["to"] and tuple(fx["to"]) not in live):
+            continue
+        if fx["type"] == "chips" and not any(
+            u["kind"] == "core" and u["side"] == "me" and pos(u) == tuple(fx["p"])
+            for u in view["units"].values()
+        ):
             continue
         if side != "me" and fx["type"] in ("shot", "hit"):
             fx = {**fx, "type": "hit" if fx["type"] == "shot" else "shot"}

@@ -161,6 +161,7 @@ def duel(host, browser, errors):
     expect(guest.locator("[data-item=wood] b")).to_have_text("8")
     for x, y in ((13, 1), (14, 0), (15, 0)):
         build("guard", "patrol", x, y)
+    expect(guest.locator("[data-item=chip] b")).to_have_text("6")
     for x, y in ((13, 1), (14, 0), (15, 0)):
         tile(guest, x - 15, y)
         expect(guest.locator(".inspector h2")).to_have_text("Ranger")
@@ -168,7 +169,7 @@ def duel(host, browser, errors):
         button(guest, "Assault A2").click()
         expect(guest.locator(".mapBtn")).to_have_text("A2")
         expect(guest.locator("[data-item=credit] b")).to_have_text("?")
-        expect(guest.locator("[data-item=chip] b")).to_have_text("10")
+        expect(guest.locator("[data-item=chip] b")).to_have_text("?")
         guest.keyboard.press("Escape")
         for _ in range(2):
             guest.keyboard.press("ArrowRight")

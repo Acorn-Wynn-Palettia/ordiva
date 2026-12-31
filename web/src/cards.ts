@@ -52,6 +52,9 @@ export function promptFor(d: Data, target: Kind, goal: string, t: T, lang: Lang,
       when,
       'do 可选项',
       actions,
+      target === 'guard' && world.enemyCapital
+        ? '玩家手动出击时优先攻击指定地格。仅自动模式下命中 hunt 或 defend 才会沿途接敌。卡片不能自行发起出击。'
+        : '',
       '动作仍经过世界权限、四向寻路、占位、冷却和成本检查。mine 或 fell 自动运货，home 返回所属基地。若有相应操作，local1/local2 调用自身已装载的同机型模块，owner 调用基地 1 号端口上的同机型模块。请勿假定模块存在，除非玩家明确要求调用。不可递归。友军不可攻击。装载花费芯片，运行不访问模型。',
       '有效结构示例（按目标调整）',
       JSON.stringify(example),
@@ -80,6 +83,9 @@ export function promptFor(d: Data, target: Kind, goal: string, t: T, lang: Lang,
     when,
     'Allowed do',
     actions,
+    target === 'guard' && world.enemyCapital
+      ? 'A manual assault prioritizes its designated tile. Only an active card resolving to hunt or defend engages other enemies along the way. Cards cannot issue assault orders.'
+      : '',
     'World permissions, four-way routes, occupancy, cooldowns and costs still apply. mine and fell deliver cargo automatically. home returns to base. Where available local1/local2 call installed same-type modules. owner calls a matching module on base port 1. Do not assume modules exist unless explicitly requested. No recursion or friendly fire. Installation costs chips, execution never calls a model.',
     'Valid example to adapt',
     JSON.stringify(example),

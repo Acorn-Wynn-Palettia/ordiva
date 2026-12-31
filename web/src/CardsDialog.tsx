@@ -16,7 +16,15 @@ import {
 import { generate, preflight, promptFor } from './cards'
 import { hostRequest } from './transport'
 import { Icon, Modal, NumberField, Tabs, Tool, cardName, useUI } from './ui'
-import { available, needsRecipe, type Card, type CardRule, type Kind, type Unit } from './model'
+import {
+  available,
+  needsRecipe,
+  roomName,
+  type Card,
+  type CardRule,
+  type Kind,
+  type Unit,
+} from './model'
 import type { T } from './i18n'
 
 function condition(t: T, k: string) {
@@ -65,6 +73,7 @@ export function CardsDialog({ unit, port, recipe }: Props) {
   const [chosen, choose] = useState<string>(unit?.cards[port] || '')
   const [json, showJson] = useState('')
   const { world: g, rules } = d
+  const payer = unit && g.rooms[unit.home]
   const editable = !d.lan?.guest || g.mode === 'duel'
   function changeTarget(k: Kind) {
     setTarget(k)
@@ -122,10 +131,13 @@ export function CardsDialog({ unit, port, recipe }: Props) {
               ))}
             </select>
           </div>
-          <span className="cost">
-            <Icon name="chip" size={21} />
-            {g.chips}
-          </span>
+          {payer && (
+            <span className="cost" data-testid="card-stock">
+              {roomName(payer)}
+              <Icon name="chip" size={21} />
+              {payer.chips}
+            </span>
+          )}
         </div>
         {tab === 'library' && (
           <div className="collection">
@@ -183,11 +195,20 @@ export function CardsDialog({ unit, port, recipe }: Props) {
                   />
                 )}
                 <p>{t('portHelp', rules.chipFee)}</p>
+                {payer && payer.chips < rules.chipFee && unit?.cards[port] !== active && (
+                  <p className="danger">
+                    {t('needChip')} {roomName(payer)}
+                  </p>
+                )}
                 {unit ? (
                   <div className="row wraps">
                     <button
                       className="primary grow"
-                      disabled={unit.cards[port] === active || !available(selected, g)}
+                      disabled={
+                        unit.cards[port] === active ||
+                        !available(selected, g) ||
+                        (!!payer && payer.chips < rules.chipFee)
+                      }
                       onClick={() => equip(active)}
                     >
                       {t('useCard')}

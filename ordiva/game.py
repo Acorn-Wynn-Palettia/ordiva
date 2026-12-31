@@ -23,6 +23,12 @@ from .world import (
     BATTLES,
     BLUEPRINTS,
     CAPACITY,
+    CHIP_BATCH,
+    CHIP_LIMIT,
+    CHIP_RESERVE,
+    CHIP_TARGET,
+    CHIP_TIME,
+    DEPLOY_REACH,
     FULL,
     HALF,
     LAYERS,
@@ -30,9 +36,11 @@ from .world import (
     MINE,
     MOBILE,
     NODE_MAX,
+    OUTPOST_CHIPS,
     PRICES,
     SIZE,
     STOCK_LIMIT,
+    WILD,
     WOOD,
     account,
     add_unit,
@@ -54,6 +62,13 @@ RULES = {
     "operations": OPS,
     "common": COMMON,
     "chipFee": FEE,
+    "chipBatch": CHIP_BATCH,
+    "chipLimit": CHIP_LIMIT,
+    "chipTime": CHIP_TIME,
+    "chipTarget": CHIP_TARGET,
+    "chipReserve": CHIP_RESERVE,
+    "outpostChips": OUTPOST_CHIPS,
+    "deployReach": DEPLOY_REACH,
     "lessons": LESSONS,
     "fuel": FULL,
     "presets": list(PRESETS),
@@ -159,7 +174,16 @@ class Game:
         self.fixed.discard(pos(u))
         if u["kind"] == "core":
             room = self.g["rooms"][u["home"]]
-            room.update(core=None, credit=0, wood=0, alloy=0, custom={})
+            room.update(
+                core=None,
+                credit=0,
+                wood=0,
+                alloy=0,
+                custom={},
+                chips=0,
+                chipTicks=0,
+                autoChips=False,
+            )
             side = u["side"]
             home = capital(self.g, side)
             if u["home"] == home:
@@ -175,11 +199,11 @@ class Game:
                         self.remove(v)
         self.fx("break", u)
 
-    def card(self, key, kind):
+    def card(self, key, kind, room):
         check(type(key) is str and key in self.team["library"], "badCard")
         check(self.team["library"][key]["target"] == kind, "wrongKind")
         check_recipes(self.team["library"][key], self.team["blueprints"])
-        check(self.team["chips"] >= FEE, "needChip")
+        check(room["chips"] >= FEE, "needChip")
 
     def check_space(self):
         # Neither player can exhaust the other player's population budget.
@@ -193,13 +217,27 @@ class Game:
         rid = room_id(*p)
         room = self.room(rid)
         kind = cmd.get("kind")
-        check(type(kind) is str and kind in BLUEPRINTS and kind not in ("core", "raider"))
-        check(p not in self.blocks, "occupied")
+        check(type(kind) is str and kind in BLUEPRINTS and kind not in ("core", *WILD))
         check(self.radius == HALF or f"{p[0]},{p[1]}" in self.seen, "fog")
-        self.check_space()
         if kind in MOBILE:
-            check(dist(pos(room), p) <= 3, "nearBase")
+            check(
+                dist(pos(room), p) <= DEPLOY_REACH
+                or any(
+                    u["kind"] == "beacon"
+                    and u["home"] == rid
+                    and u["side"] == self.side
+                    and dist(pos(u), p) <= DEPLOY_REACH
+                    for u in self.units.values()
+                ),
+                "nearBase",
+            )
         else:
+            # A beacon projects persistent coverage. A scout can survey the same
+            # ground instead. Map memory alone cannot probe hidden occupants.
+            check(self.radius == HALF or p in sight(self.g, self.side), "needSight")
+        check(p not in self.blocks, "occupied")
+        self.check_space()
+        if kind not in MOBILE:
             # Leave a path out of the dock for loaded workers.
             free = [
                 n
@@ -216,12 +254,12 @@ class Game:
             )
         key = cmd.get("card")
         if key is not None:
-            self.card(key, kind)
+            self.card(key, kind, room)
         pay(self.team, room, BLUEPRINTS[kind])
         if kind in MOBILE:
             self.team["stats"]["spent"] -= FULL
         if key:
-            self.team["chips"] -= FEE
+            room["chips"] -= FEE
         u = self.add(kind, p, rid, key)
         self.fx("build", u)
         self.event("built", kind, u)
@@ -240,8 +278,9 @@ class Game:
                 target = self.team["library"][key]["target"]
             else:
                 target = u["kind"]
-            self.card(key, target)
-            self.team["chips"] -= FEE
+            room = self.room(u["home"])
+            self.card(key, target, room)
+            room["chips"] -= FEE
         u["cards"][slot] = key
         if slot == 0:
             u.update(mode="main" if key else "static", order=None, path=[], status="ready")
@@ -306,10 +345,10 @@ class Game:
             self.team["stats"]["forged"] += 1
             self.fx("alloy", room, 1)
         elif op == "chips":
-            check(self.team["chips"] <= STOCK_LIMIT - 4, "limit")
+            check(not room["chipTicks"], "chipBusy")
+            check(room["chips"] <= CHIP_LIMIT - CHIP_BATCH, "chipFull")
             pay(self.team, room, PRICES[op])
-            self.team["chips"] += 4
-            self.fx("chips", room, 4)
+            room["chipTicks"] = CHIP_TIME
         else:
             check(type(name) is str and name in self.team["blueprints"], "invalid")
             spec = self.team["blueprints"][name]
@@ -325,6 +364,20 @@ class Game:
                 room["credit"] += recovery - 1
                 self.team["stats"]["spent"] += 1
                 room["custom"][name] = current - 1
+
+    def fabrication(self, room):
+        if room["chipTicks"]:
+            room["chipTicks"] -= 1
+            if room["chipTicks"] == 0:
+                room["chips"] += CHIP_BATCH
+                self.fx("chips", room, CHIP_BATCH)
+        if (
+            room["autoChips"]
+            and not room["chipTicks"]
+            and room["chips"] + CHIP_BATCH <= CHIP_TARGET
+            and all(room[k] >= n + CHIP_RESERVE[k] for k, n in PRICES["chips"].items())
+        ):
+            self.craft("chips", room)
 
     def repair(self, u, room):
         check(u["home"] == room["id"] and room_id(*pos(u)) == room["id"], "noBase")
@@ -360,7 +413,10 @@ class Game:
             self.raiders()
         elif op in ("recipe", "make", "recycle", "chips"):
             room = self.room(cmd.get("room"))
-            if op == "recipe":
+            if op == "chips" and "auto" in cmd:
+                check(type(cmd["auto"]) is bool)
+                room["autoChips"] = cmd["auto"]
+            elif op == "recipe":
                 self.recipe(cmd, room)
             else:
                 self.craft(op, room, cmd.get("name"))
@@ -479,7 +535,7 @@ class Game:
             self.relocate(occupant, landing)
             occupant.update(path=[], status="ready")
         u = self.add("core", site, room["id"])
-        room.update(core=u["id"], credit=80)
+        room.update(core=u["id"], credit=80, chips=OUTPOST_CHIPS)
         self.team["stats"]["spent"] -= 80
         surveyor.update(home=room["id"], order=None, path=[], mode="static", status="ready")
         self.event("settled", 0, u)
@@ -654,7 +710,7 @@ class Game:
         check(u["side"] != target["side"], "friendly")
         check(u["side"] in (self.side, "wild"), "denied")
         kind = u["kind"]
-        check(kind in ("tower", "guard", "raider"), "capability")
+        check(kind in ("tower", "guard", *WILD), "capability")
         check(u["id"] in self.units and target["id"] in self.units, "missing")
         check(dist(pos(u), pos(target)) <= BLUEPRINTS[kind]["range"], "tooFar")
         check(not u["cool"], "busy")
@@ -664,7 +720,7 @@ class Game:
             check(u["fuel"] >= 2, "reserve")
             u["fuel"] -= 2
             self.team["stats"]["spent"] += 2
-        damage = {"tower": 16, "raider": 8, "guard": 12}[kind]
+        damage = 8 if kind in WILD else 16 if kind == "tower" else 12
         u.update(cool=2, status="fire", path=[])
         target["hp"] -= damage
         self.fx("shot" if u["side"] == "me" else "hit", u, damage, target)
@@ -694,7 +750,8 @@ class Game:
             )
             if not candidates:
                 break
-            raider = self.add("raider", candidates[0], "0,0", side="wild")
+            kind = "harrier" if self.g["mode"] != "tutorial" and wave >= 2 and i == 0 else "raider"
+            raider = self.add(kind, candidates[0], "0,0", side="wild")
             self.fx("spawn", raider)
         self.event("invasion", wave)
         self.g["nextWave"] = (
@@ -711,6 +768,23 @@ class Game:
         adjacent = [
             self.at[n] for n in neighbors(pos(u)) if n in self.at and self.at[n]["side"] == "me"
         ]
+        if u["kind"] == "harrier":
+            # Intercept visible loaded haulers first. Circle a wall only when
+            # there is a short, legal approach. Otherwise join the normal raid.
+            reach = BLUEPRINTS["harrier"]["sight"]
+            workers = [
+                v
+                for v in self.units.values()
+                if v["side"] == "me" and v["kind"] == "worker" and dist(pos(u), pos(v)) <= reach
+            ]
+            for v in sorted(workers, key=lambda v: (not v["cargo"], dist(pos(u), pos(v)))):
+                if v in adjacent:
+                    return self.attack(u, v)
+                path = self.path(u, set(neighbors(pos(v))), limit=reach + 2)
+                if path:
+                    if self.g["tick"] % 2 == 0:
+                        self.move(u, path, "hunt")
+                    return
         if adjacent:
             self.attack(
                 u, min(adjacent, key=lambda v: (v["kind"] not in ("core", "beacon"), v["hp"]))
@@ -761,16 +835,26 @@ class Game:
             u["order"] = {"action": "home"}
             return self.home(u, room)
         reach = BLUEPRINTS["guard"]["range"]
-        targets = [
-            v
-            for v in self.units.values()
-            if v["side"] != u["side"] and dist(pos(u), pos(v)) <= reach
-        ]
+        # A direct order always covers its ground target. Choosing other
+        # opponents on the way requires an actual combat decision on port 0.
+        u["trace"] = []
+        target = self.at.get(goal)
+        if target and target["side"] != u["side"] and dist(pos(u), goal) <= reach:
+            return self.attack(u, target)
+        contacts = []
+        if u["mode"] == "main":
+            try:
+                row, enemies, _ = self.decision(u, room)
+                if row["do"] in ("hunt", "defend"):
+                    contacts = enemies
+            except Invalid:
+                # Failure of the optional escort card cannot cancel a manual order.
+                pass
+        targets = [v for v in contacts if dist(pos(u), pos(v)) <= reach]
         if targets:
             enemy = min(
                 targets,
                 key=lambda v: (
-                    pos(v) != goal,
                     v["kind"] not in ("guard", "tower"),
                     v["hp"],
                     int(v["id"]),
@@ -787,12 +871,7 @@ class Game:
         path = self.path(u, cells)
         if path is None:
             # A closed defensive line must be breached instead of walking through it.
-            obstacles = [
-                v
-                for v in self.units.values()
-                if v["side"] != u["side"] and dist(pos(u), pos(v)) <= BLUEPRINTS["guard"]["sight"]
-            ]
-            for obstacle in sorted(obstacles, key=lambda v: dist(pos(u), pos(v))):
+            for obstacle in sorted(contacts, key=lambda v: dist(pos(u), pos(v))):
                 path = self.path(u, set(neighbors(pos(obstacle))))
                 if path:
                     break
@@ -805,7 +884,6 @@ class Game:
 
     def act(self, u):
         room = self.room(u["home"])
-        owner = self.units[room["core"]]
         if u["order"]:
             order = u["order"]
             op = order["action"]
@@ -834,6 +912,11 @@ class Game:
         if u["mode"] == "static":
             u["status"] = "ready"
             return
+        row, enemies, damaged = self.decision(u, room)
+        self.perform(u, room, row, enemies, damaged)
+
+    def decision(self, u, room):
+        owner = self.units[room["core"]]
         sight = BLUEPRINTS[u["kind"]]["sight"]
         enemies = [
             v
@@ -865,8 +948,11 @@ class Game:
             }[name]
 
         row, trace = decide(u, owner, self.team["library"], query)
-        op = row["do"]
         u["trace"] = trace
+        return row, enemies, damaged
+
+    def perform(self, u, room, row, enemies, damaged):
+        op = row["do"]
         if op == "home":
             self.home(u, room)
         elif op in ("mine", "fell"):
@@ -891,7 +977,7 @@ class Game:
         enough = g["mode"] != "frontier" or sum(bool(r["core"]) for r in g["rooms"].values()) >= 2
         won = (
             g["wave"] >= g["target"]
-            and "raider" not in kinds
+            and not kinds.intersection(WILD)
             and "beacon" in kinds
             and base["core"]
             and enough
@@ -936,6 +1022,10 @@ class Game:
                 tile["stock"] = min(NODE_MAX[kind], tile["stock"] + 1)
         if g["nextWave"] and g["tick"] >= g["nextWave"]:
             self.raiders()
+        for room in g["rooms"].values():
+            if room["core"] and (room["chipTicks"] or room["autoChips"]):
+                controller = self if self.units[room["core"]]["side"] == self.side else self.other
+                controller.fabrication(room)
         if g["mode"] == "rival":
             rival.manage(self.other)
         actors = list(self.units.values())

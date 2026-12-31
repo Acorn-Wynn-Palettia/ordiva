@@ -275,13 +275,38 @@ function core(c: Ctx) {
 }
 function bot(c: Ctx, kind: Sprite) {
   const soldier = kind === 'guard',
-    enemy = kind === 'raider',
+    harrier = kind === 'harrier',
+    enemy = kind === 'raider' || harrier,
     log = kind === 'logger'
-  const shell = enemy ? '#e75e4d' : soldier ? '#4ca9c4' : log ? '#70b956' : '#ffb528'
-  const light = enemy ? '#ff9c66' : soldier ? '#8ed9e3' : log ? '#c4e678' : '#ffdd67'
+  const shell = harrier
+    ? '#993ca6'
+    : enemy
+      ? '#e75e4d'
+      : soldier
+        ? '#4ca9c4'
+        : log
+          ? '#70b956'
+          : '#ffb528'
+  const light = harrier
+    ? '#f79aef'
+    : enemy
+      ? '#ff9c66'
+      : soldier
+        ? '#8ed9e3'
+        : log
+          ? '#c4e678'
+          : '#ffdd67'
   const trim = enemy ? '#783b49' : '#e7ebdc'
   c.save()
-  if (enemy) {
+  if (harrier) {
+    for (const sign of [-1, 1]) {
+      c.save()
+      c.scale(sign, 1)
+      poly(c, '#744581', [9, -23, 31, -34, 25, -12, 15, -4], ink, 2)
+      line(c, '#ffd56a', 3, 25, -26, 21, -16, 16, -12)
+      c.restore()
+    }
+  } else if (enemy) {
     for (const sign of [-1, 1]) {
       for (const y of [-10, -1]) {
         line(c, '#472e41', 5, sign * 8, y - 5, sign * 18, y - 10, sign * 23, y + 2)
@@ -405,6 +430,7 @@ export function sprite(c: Ctx, kind: Sprite, variant = 0, stock = 100) {
     case 'logger':
     case 'guard':
     case 'raider':
+    case 'harrier':
       bot(c, kind)
       break
     case 'tower':

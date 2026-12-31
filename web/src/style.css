@@ -415,6 +415,38 @@ canvas {
 .resourceTip button {
   margin-top: 7px;
 }
+.chipWorks {
+  display: grid;
+  gap: 7px;
+  padding-top: 9px;
+  border-top: 1px solid #c3d6ce;
+  font-size: 13px;
+  text-align: left;
+}
+.chipWorks div.row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.chipWorks button {
+  flex-wrap: wrap;
+  padding: 6px;
+  margin: 0;
+}
+.chipWorks button:disabled {
+  opacity: 1;
+  color: #426473;
+  background: #edf5ef;
+}
+.chipWorks input {
+  accent-color: var(--teal);
+}
+.chipWorks label {
+  cursor: pointer;
+}
+.chipWorks small {
+  font-size: 12px;
+  line-height: 1.4;
+}
 .clock {
   justify-self: end;
   padding: 6px 12px 6px 7px;

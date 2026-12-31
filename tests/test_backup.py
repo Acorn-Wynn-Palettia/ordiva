@@ -65,7 +65,7 @@ class SaveTransferTest(unittest.TestCase):
         bad_texts = [
             "{",
             "null",
-            raw.replace('"version":1', '"version":1,"version":1', 1),
+            raw.replace('"version":3', '"version":3,"version":3', 1),
             " " * (MAX_BYTES + 1),
         ]
         for edit in (

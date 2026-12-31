@@ -2,9 +2,11 @@
 
 在一座会自行运转的浮岛上，给机器装上你设计的决策卡。让采运机把晶币和木材运回基地，把木材炼成合金，最后点亮信标，守住从岛边登陆的袭击者。
 
-**[下载 Ordiva v0.1.0-beta.1](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/tag/llm/gpt-py-react-v0.1.0-beta.1)** · [玩法与启动指南](docs/PLAY.md) · [构建](docs/BUILD.md) · [实测范围](docs/ACCEPTANCE.md)
+**[下载 Ordiva v0.1.0-beta.1](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/tag/llm/gpt-py-react-v0.1.0-beta.1)** · [Beta 1 玩法](https://github.com/Acorn-Wynn-Palettia/ordiva/blob/dcc6ae4a944cad2ad9a3ef0cb5b3b9d7f7b371ea/docs/PLAY.md) · [开发版玩法](docs/PLAY.md) · [构建](docs/BUILD.md) · [实测范围](docs/ACCEPTANCE.md)
 
-**预发行版**包括跨岛镜头、AI 势力、桌面协作和双人对抗。后续开发版请从 [GitHub Actions 开发构建](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/workflows/ci.yml?query=branch%3Allm%2Fgpt-py-react) 选择通过检查的提交，在运行页底部按平台下载制品。
+**Beta 1 预发行版**包括跨岛镜头、AI 势力、桌面协作和双人对抗。
+
+**当前开发版**另有信标中继、分岛制芯片、会换卡和改选前哨的 AI，以及截击货运的紫色劫掠者。从 [GitHub Actions 开发构建](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/workflows/ci.yml?query=branch%3Allm%2Fgpt-py-react) 选择通过检查的提交，登录 GitHub 后在运行页底部下载对应平台制品。升级前请先导出存档。新版可读本分支 Beta 1 的备份，旧版无法读回升级后的存档。
 
 ![Ordiva 中文实机画面，晨光岛的第一节教学](docs/images/first-light.jpg)
 
@@ -20,6 +22,8 @@
 晨光岛提供预装卡，拓荒群岛和自由建造要自行配卡。可从世界地图定位单位、派巡卫机前往旗标，在旗标上直接建立基地。机器能从所属基地补充行动金，行动金用尽时可慢速拖回。材料实验室登记配方后，用「自动生产」编辑并装载熔炉卡，按目标库存补货。
 
 **跨岛观察**　九岛世界中拖动画面即可跨岛。拉远时围绕画面中心显示 1–4 岛，可直接点选邻岛的地格和单位。放大只看一岛，缩放不会把镜头拉回主基地。
+
+**部署与补给**　开发版中，信标可在本岛三步内部署机器，并提供十步建筑视野。也能靠基地或移动侦察建设。每次装卡从实体所属基地扣 2 枚芯片。点击顶部芯片查看本岛生产进度、手动开工或设置自动补货。
 
 **基地对抗**　在「世界与存档」新建「对抗 AI 势力」或桌面版「双人对抗」。A2 和 C2 各自经营，争夺中岛和矿点。选巡卫机，在世界地图点「进攻」加岛名。摧毁对方主基地即获胜。
 
@@ -47,3 +51,5 @@ python launcher.py
 ## English
 
 **Ordiva** is an automation and defense game. Build a supply chain, combine visible decision cards and zoom out to manage up to four islands at once. Defend the beacon or take on a rival colony. Desktop hosts can invite one guest for co-op or PvP on a trusted LAN or via their own reachable HTTPS endpoint. The standalone HTML edition supports solo play, including the AI rival. No model service is needed. Extract the playtest, start the launcher or open the portable HTML, then press **Begin**. See the [English quick start](docs/PLAY.md#english-quick-start).
+
+The development build adds optional beacon deployment, local chip production, adaptive rival tactics and supply-line raids. Export your Beta 1 worlds before upgrading. Older builds cannot open upgraded saves.
