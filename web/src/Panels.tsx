@@ -259,12 +259,12 @@ export function Worlds({
                   </select>
                 </label>
               )}
-              {mode !== 'tutorial' && (isolated || (battle && seed !== referenceSeed)) && (
+              {mode !== 'tutorial' && (isolated || seed !== referenceSeed) && (
                 <div className="stack tight subpanel">
                   <small role="status" className={isolated ? 'danger' : undefined}>
                     {isolated
                       ? t(mode === 'peaceful' ? 'isolatedBuild' : 'isolatedGoal', d.rules.signal)
-                      : t('islandRoutes', d.rules.signal)}
+                      : t(battle ? 'islandRoutes' : 'outpostRoutes', d.rules.signal)}
                   </small>
                   <button
                     type="button"

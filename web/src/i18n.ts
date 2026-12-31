@@ -314,6 +314,10 @@ const words: Record<string, [string, string]> = {
     'Relays reach {0} tiles. On this size you can build on your home island, but cannot settle another island.',
     '中继半径固定为 {0} 格。此尺寸下可以经营主岛，无法殖民邻岛。',
   ],
+  outpostRoutes: [
+    'Relays reach {0} tiles. On some seeds no neighboring flag is in range, even with a beacon at the edge.',
+    '每跳固定 {0} 格。部分种子即使在岛边建信标，也接不到任何邻岛旗标。',
+  ],
   islandRoutes: [
     'Relay range is {0} tiles. Some seeds leave one or both sides without a route to the central flag.',
     '中继半径固定为 {0} 格。部分种子下，一方或双方的网络可能无法接到中岛旗标。',

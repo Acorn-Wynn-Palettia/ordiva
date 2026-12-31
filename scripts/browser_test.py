@@ -237,6 +237,12 @@ def run(url, out, full, headless, *, desktop=None):
             click("Worlds & saves")
             loc(".saveRow").nth(1).get_by_role("button", name="New world").click()
             expect(loc('select[aria-label="Room size"]')).to_have_count(0)
+            loc(".choice").filter(has_text="Frontier").click()
+            loc("dialog input[type=number]").fill("41")
+            expect(loc("dialog")).to_contain_text("no neighboring flag is in range")
+            expect(loc("dialog input[type=number]")).to_have_value("41")
+            click("Use 15×15 · seed 3 for a crossing")
+            expect(loc("dialog input[type=number]")).to_have_value("3")
             loc(".choice").filter(has_text="Free build").click()
             size = loc('select[aria-label="Room size"]')
             assert size.locator("option").evaluate_all("os=>os.map(o=>o.value)") == [
