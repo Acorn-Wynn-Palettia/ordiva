@@ -932,7 +932,6 @@ export function Inspector({
   viewed,
   locate,
   overview,
-  order,
   cards,
 }: {
   cell: Point
@@ -941,10 +940,9 @@ export function Inspector({
   viewed: string
   locate: (u: Unit) => void
   overview: () => void
-  order: (assault?: boolean) => void
   cards: (unit: Unit, port: number) => void
 }) {
-  const { d, t, send, notify } = useUI()
+  const { d, t, send, notify, operate, keyTitle } = useUI()
   const [confirm, setConfirm] = useState(false)
   const g = d.world,
     r = g.rooms[roomOf(cell, g.size)]
@@ -1146,9 +1144,8 @@ export function Inspector({
                       <button
                         className="inline"
                         disabled={!u.cards[0]}
-                        onClick={() =>
-                          send({ op: 'mode', id, mode: u.mode === 'main' ? 'static' : 'main' })
-                        }
+                        title={keyTitle('toggleAuto')}
+                        onClick={() => operate('toggleAuto')}
                       >
                         {u.mode === 'main' ? <Pause size={15} /> : <Play size={15} />}
                         {t(u.mode)}
@@ -1161,7 +1158,12 @@ export function Inspector({
                     )}
                     <div className="ports">
                       {u.cards.map((key, i) => (
-                        <button key={i} onClick={() => cards(u, i)} aria-label={t('port', i)}>
+                        <button
+                          key={i}
+                          title={i === 0 ? keyTitle('portZero') : t('port', i)}
+                          onClick={() => cards(u, i)}
+                          aria-label={t('port', i)}
+                        >
                           <span>{i}</span>
                           {cardName(key, d, t)}
                           <ChevronRight size={15} />
@@ -1177,14 +1179,19 @@ export function Inspector({
                 )}
                 {(movableUnit || u.kind === 'tower') && (
                   <div className="row buttons">
-                    <button className="primary" onClick={() => order()}>
+                    <button
+                      className="primary"
+                      title={keyTitle('manual')}
+                      onClick={() => operate('manual')}
+                    >
                       <Hand size={16} />
                       {t('manual')}
                     </button>
                     {movableUnit && (
                       <button
                         className="soft"
-                        onClick={() => send({ op: 'order', id, action: u.order ? 'cancel' : 'home' })}
+                        title={keyTitle(u.order ? 'cancelOrder' : 'return')}
+                        onClick={() => operate(u.order ? 'cancelOrder' : 'return')}
                       >
                         <House size={16} />
                         {t(u.order ? 'cancelOrder' : 'return')}
@@ -1193,13 +1200,17 @@ export function Inspector({
                   </div>
                 )}
                 {u.kind === 'guard' && g.enemyCapital && (
-                  <button className="soft" onClick={() => order(true)}>
+                  <button
+                    className="soft"
+                    title={keyTitle('assault')}
+                    onClick={() => operate('assault')}
+                  >
                     <Target size={16} />
                     {t('assault')}
                   </button>
                 )}
                 {movableUnit && !!u.order && u.order.action !== 'home' && (
-                  <button className="soft" onClick={() => send({ op: 'order', id, action: 'home' })}>
+                  <button className="soft" title={keyTitle('return')} onClick={() => operate('return')}>
                     <House size={16} />
                     {t('return')}
                   </button>

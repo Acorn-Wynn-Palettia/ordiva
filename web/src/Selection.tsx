@@ -1,6 +1,15 @@
 import { useState } from 'react'
 import { Check, Keyboard, ListChecks, X } from 'lucide-react'
-import { available, unitLink, shipping, type Card, type Data, type Kind, type Unit } from './model'
+import {
+  available,
+  cardTargetVisible,
+  unitLink,
+  shipping,
+  type Card,
+  type Data,
+  type Kind,
+  type Unit,
+} from './model'
 import { cardName, Tool, useUI } from './ui'
 
 export type Binding = { kind: Kind; card: string; signature?: number }
@@ -33,6 +42,7 @@ export function resolve(d: Data, b: Binding) {
     return (
       c &&
       c.target === b.kind &&
+      cardTargetVisible(d.world, c.target) &&
       available(c, d.world) &&
       (b.signature === undefined ? d.rules.presets.includes(key) : signature(c) === b.signature)
     )
@@ -59,7 +69,10 @@ function CardOptions({ kind }: { kind?: Kind }) {
   return (
     <>
       {Object.entries(d.world.library)
-        .filter(([, c]) => (!kind || c.target === kind) && available(c, d.world))
+        .filter(
+          ([, c]) =>
+            (!kind || c.target === kind) && cardTargetVisible(d.world, c.target) && available(c, d.world)
+        )
         .map(([id, c]) => (
           <option value={id} key={id}>
             {t(c.target)} · {cardName(id, d, t)}

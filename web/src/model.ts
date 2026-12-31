@@ -163,6 +163,11 @@ export type Build = { kind: Kind; card: string | null }
 export type Layer = 'nature' | 'traffic' | 'vision' | 'defense' | 'credit' | 'wood' | 'alloy' | string
 export type Send = (cmd: Command) => Promise<Data | undefined>
 export const needsRecipe = (r: CardRule) => r.when === 'lowCustom' || r.do === 'make'
+// Keep legacy saves with a previously built military unit manageable.
+export const cardTargetVisible = (g: World, kind: Kind) =>
+  g.mode !== 'tutorial' ||
+  !['barracks', 'guard', 'freighter'].includes(kind) ||
+  Object.values(g.units).some((u) => u.kind === kind && u.side === 'me')
 export const friendlyBases = (g: World) => Object.values(g.rooms).filter((r) => r.core && !r.enemy)
 export const available = (c: Card, g: World) =>
   c.rules.every((r) => {

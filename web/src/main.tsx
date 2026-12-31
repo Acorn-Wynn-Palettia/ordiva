@@ -26,6 +26,7 @@ import {
   VolumeX,
   Flag,
   Hammer,
+  Keyboard,
   MousePointerClick,
   Clock3,
   Target,
@@ -34,7 +35,17 @@ import {
   RotateCcw,
 } from 'lucide-react'
 import { Board } from './Board'
-import { Selection, ShortcutEditor, readBindings, resolve, type Bindings } from './Selection'
+import { Selection, readBindings, resolve, type Bindings } from './Selection'
+import { ShortcutsDialog } from './ShortcutsDialog'
+import {
+  actionFor,
+  defaults,
+  groups,
+  readKeys,
+  type Action,
+  type Shortcuts,
+  type ToolName,
+} from './shortcuts'
 import { CardsDialog } from './CardsDialog'
 import { Help, Inspector, Lab, LayersDialog, Log, Outcome, Settings, WorldMap, Worlds } from './Panels'
 import { Icon, Tool, Context, Cost, ChipWorks, cardName, useUI } from './ui'
@@ -81,36 +92,8 @@ function put(key: string, value: string) {
 }
 const defaultLang: Lang =
   pref('lang') === 'zh' || (!pref('lang') && navigator.language.startsWith('zh')) ? 'zh' : 'en'
-type ToolName = Exclude<Kind, 'core' | 'raider' | 'harrier'> | 'miner' | 'logger'
-// Physical number keys remain stable even if the controls are regrouped.
-const buildDigits: Partial<Record<ToolName, string>> = {
-  worker: '1',
-  tower: '2',
-  wall: '3',
-  forge: '4',
-  guard: '5',
-  beacon: '6',
-  barracks: '7',
-  freighter: '8',
-  colonist: '9',
-}
-const lessonDigits: Partial<Record<ToolName, string>> = {
-  miner: '1',
-  logger: '2',
-  tower: '3',
-  wall: '4',
-  forge: '5',
-  guard: '6',
-  beacon: '7',
-  barracks: '8',
-}
-const groups: Record<string, ToolName[]> = {
-  haulGroup: ['miner', 'logger', 'worker', 'freighter'],
-  fightGroup: ['guard', 'tower', 'wall'],
-  makeGroup: ['forge', 'barracks'],
-  specialGroup: ['colonist', 'beacon'],
-}
-type ModalName = 'settings' | 'help' | 'worlds' | 'log' | 'layers' | 'map' | 'lab' | 'cards' | 'outcome'
+type ModalName =
+  'hotkeys' | 'settings' | 'help' | 'worlds' | 'log' | 'layers' | 'map' | 'lab' | 'cards' | 'outcome'
 
 function batchText(results: BatchResult, t: ReturnType<typeof translator>) {
   const lines = [t('equippedCount', results.applied)]
@@ -135,6 +118,16 @@ function App() {
     [layer, setLayer] = useState('nature')
   const [group, setGroup] = useState<string[] | null>(null)
   const [receipt, setReceipt] = useState<BatchResult>()
+  const [hotkeys, setHotkeys] = useState(() => readKeys(pref('shortcuts')))
+  const [shortcutPage, setShortcutPage] = useState('build')
+  function saveHotkeys(next: Shortcuts) {
+    setHotkeys(next)
+    put('shortcuts', JSON.stringify(next))
+  }
+  function showHotkeys(page = 'build') {
+    setShortcutPage(page)
+    open('hotkeys')
+  }
   const [bindings, setBindings] = useState<Bindings>(() => readBindings(pref('cardBindings')))
   function saveBindings(next: Bindings) {
     setBindings(next)
@@ -167,7 +160,7 @@ function App() {
   }, [])
   const g = d?.world,
     r = g?.rooms[roomId] || g?.rooms['0,0']
-  const keys = g?.mode === 'tutorial' ? lessonDigits : buildDigits
+  const keys = g?.mode === 'tutorial' ? hotkeys.basic : hotkeys.world
   const [category, showCategory] = useState('haulGroup')
   const finished = g?.state === 'lost' || g?.state === 'won'
   const guest = !!d?.lan?.guest
@@ -342,7 +335,13 @@ function App() {
     })
     center()
     const pinned = typeof selected === 'string' && d?.world.units[selected]
-    if (!group && !order && !(pinned && pinned.side === 'me' && movable(pinned))) cancel()
+    if (
+      !group &&
+      !order &&
+      build?.kind !== 'beacon' &&
+      !(pinned && pinned.side === 'me' && movable(pinned))
+    )
+      cancel()
     close()
   }
   function locate(u: Unit) {
@@ -388,6 +387,7 @@ function App() {
     if (data) {
       cancel()
       setLayer('nature')
+      showCategory('haulGroup')
       setSpeed(1)
       center()
       focusRoom(data.world.capital || '0,0')
@@ -399,7 +399,7 @@ function App() {
     open('cards')
   }
   function buildWith(tool: ToolName) {
-    if (!d || finished) return
+    if (!d || finished || !keys[tool]) return
     setToast(undefined)
     const kind: Kind = tool === 'logger' || tool === 'miner' ? 'worker' : tool
     const key = d.world.mode === 'tutorial' ? (kind === 'worker' ? tool : d.rules.defaults[kind]) : null
@@ -433,6 +433,43 @@ function App() {
     pop('')
     setPlaying((p) => !p)
   }
+  function operate(action: Action) {
+    switch (action) {
+      case 'hotkeys':
+        return showHotkeys()
+      case 'help':
+        return open('help')
+      case 'overview':
+        return open('map')
+      case 'deck':
+        return openCards()
+      case 'multi':
+        cancel()
+        if (!group) selectGroup(recipients)
+        return
+    }
+    if (!unit || unit.side !== 'me' || group || build || order) return notify(t('selectFirst'), true)
+    if (finished || !unit.online || unit.job)
+      return notify(t(finished ? 'finished' : unit.job ? 'building' : 'offline'), true)
+    const id = unit.id
+    if (action === 'manual' && (movable(unit) || unit.kind === 'tower'))
+      return setOrder({ id, assault: false })
+    if (action === 'assault' && g?.enemyCapital && unit.kind === 'guard')
+      return setOrder({ id, assault: true })
+    if (action === 'portZero' && d?.rules.operations[unit.kind]) return openCards(unit)
+    if (action === 'toggleAuto' && unit.cards[0]) {
+      void send({ op: 'mode', id, mode: unit.mode === 'main' ? 'static' : 'main' })
+      return
+    }
+    if (movable(unit) && (action === 'return' || (action === 'cancelOrder' && unit.order))) {
+      void send({ op: 'order', id, action: action === 'return' ? 'home' : 'cancel' })
+      return
+    }
+    notify(t('actionUnavailable'), true)
+  }
+  function keyTitle(action: Action, label = t(action)) {
+    return label + ' · ' + hotkeys.actions[action]
+  }
   useLayoutEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (
@@ -440,7 +477,11 @@ function App() {
         e.ctrlKey ||
         e.altKey ||
         e.repeat ||
+        e.isComposing ||
+        !d ||
+        failure ||
         modal ||
+        (e.target as HTMLElement)?.isContentEditable ||
         /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement)?.tagName)
       )
         return
@@ -474,11 +515,15 @@ function App() {
           if (neighbor) go(neighbor, offset)
         }
       }
-      const tool = (Object.keys(keys) as ToolName[]).find((k) => keys[k] === e.key)
-      if (tool) buildWith(tool)
-      if (e.key === '?' || e.key === 'h') open('help')
-      if (e.key === 'm') open('map')
-      if (e.key === 'c') openCards()
+      if (!e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
+        const tool = actionFor(keys, e.code.slice(-1)) as ToolName | undefined
+        if (tool) buildWith(tool)
+      }
+      if (!e.shiftKey && /^Key[A-Z]$/.test(e.code)) {
+        const action = actionFor(hotkeys.actions, e.code.slice(-1)) as Action | undefined
+        if (action) operate(action)
+      }
+      if (e.key === '?') open('help')
       if (e.key === '0') center()
       if (e.key === '+' || e.key === '=') changeZoom(zoom * 1.18)
       if (e.key === '-') changeZoom(zoom / 1.18)
@@ -600,6 +645,9 @@ function App() {
     close,
     notify,
     toast: banner,
+    operate,
+    keyTitle,
+    cardShortcuts: () => showHotkeys('shortcuts'),
     refreshHost: (host: NonNullable<Data['host']>) =>
       setData((prev) => (prev ? { ...prev, host } : prev)),
   }
@@ -621,6 +669,15 @@ function App() {
   const playLabel = t(playing ? 'pause' : 'play')
   const cardUnit = cardTarget.id ? g.units[cardTarget.id] : undefined
   const dialogs: Partial<Record<ModalName, ReactNode>> = {
+    hotkeys: (
+      <ShortcutsDialog
+        keys={hotkeys}
+        change={saveHotkeys}
+        page={shortcutPage}
+        cards={bindings}
+        changeCards={saveBindings}
+      />
+    ),
     help: <Help />,
     worlds: <Worlds start={start} />,
     log: <Log jump={jump} />,
@@ -640,7 +697,13 @@ function App() {
     outcome: <Outcome reset={() => open('worlds')} />,
     settings: (
       <Settings
-        shortcuts={<ShortcutEditor bindings={bindings} change={saveBindings} />}
+        shortcuts={
+          <button className="soft" onClick={() => showHotkeys()}>
+            <Keyboard size={18} />
+            {t('manageKeys')}
+            <ChevronRight size={17} />
+          </button>
+        }
         setLang={setLang}
         sfx={sfx}
         setSfx={setSfx}
@@ -750,6 +813,15 @@ function App() {
               }}
             />
             <Tool
+              icon={Keyboard}
+              className="plain shortcutBtn"
+              label={t('hotkeys')}
+              tip={keyTitle('hotkeys')}
+              onClick={() => showHotkeys()}
+            >
+              <span>{t('hotkeys')}</span>
+            </Tool>
+            <Tool
               className="plain"
               icon={Settings2}
               label={t('settings')}
@@ -770,14 +842,18 @@ function App() {
             label={t('multi')}
             className={'surface ' + (group ? 'highlight' : '')}
             aria-pressed={!!group}
-            onClick={() => {
-              cancel()
-              if (!group) selectGroup(recipients)
-            }}
+            tip={keyTitle('multi')}
+            onClick={() => operate('multi')}
           >
             <span>{t('multi')}</span>
           </Tool>
-          <Tool icon={SquareStack} label={t('deck')} className="surface" onClick={() => openCards()}>
+          <Tool
+            icon={SquareStack}
+            tip={keyTitle('deck')}
+            label={t('deck')}
+            className="surface"
+            onClick={() => openCards()}
+          >
             <span>{t('deck')}</span>
           </Tool>
           <Tool
@@ -791,12 +867,24 @@ function App() {
           <Tool icon={ScrollText} label={t('log')} className="surface" onClick={() => open('log')}>
             <span>{t('log')}</span>
           </Tool>
-          <Tool icon={CircleHelp} label={t('help')} className="surface" onClick={() => open('help')}>
+          <Tool
+            icon={CircleHelp}
+            tip={keyTitle('help')}
+            label={t('help')}
+            className="surface"
+            onClick={() => open('help')}
+          >
             <span>{t('help')}</span>
           </Tool>
         </div>
         <div className="rail right">
-          <Tool icon={Map} label={t('overview')} className="surface mapBtn" onClick={() => open('map')}>
+          <Tool
+            icon={Map}
+            tip={keyTitle('overview')}
+            label={t('overview')}
+            className="surface mapBtn"
+            onClick={() => open('map')}
+          >
             <b>{roomName(room)}</b>
           </Tool>
           <Tool
@@ -840,7 +928,7 @@ function App() {
             change={selectGroup}
             exit={cancel}
             apply={equipGroup}
-            settings={() => open('settings')}
+            settings={() => showHotkeys('shortcuts')}
             feedback={receipt ? batchText(receipt, t) : ''}
           />
         )}
@@ -853,7 +941,6 @@ function App() {
             viewed={r.id}
             locate={locate}
             overview={() => open('map')}
-            order={(assault = false) => setOrder({ id: unit!.id, assault })}
             cards={openCards}
           />
         )}
@@ -959,6 +1046,7 @@ function App() {
                         className={'buildTool ' + (mark ? 'next' : '')}
                         key={k}
                         data-tool={k}
+                        aria-keyshortcuts={keys[k]}
                         aria-label={t(k)}
                         disabled={!!finished}
                         aria-pressed={active}
@@ -1027,7 +1115,7 @@ function Mission({
     task === 'logger' ? u.kind === 'worker' && u.cards[0] === 'logger' : u.job?.kind === task
   )
   const action =
-    tutorial && Object.hasOwn(lessonDigits, task || '') && !made ? (task as ToolName) : undefined
+    tutorial && Object.hasOwn(defaults.basic, task || '') && !made ? (task as ToolName) : undefined
   const showRun = !playing && (lesson === 'income' || made || lesson === 'alloy' || lesson === 'battle')
   const free = g.mode === 'peaceful' || end
   return (

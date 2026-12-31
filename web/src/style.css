@@ -501,6 +501,46 @@ canvas {
 .menu .plain {
   height: 38px;
 }
+.menu .shortcutBtn {
+  width: auto;
+  padding: 0 9px;
+  gap: 6px;
+  color: var(--teal);
+  font-size: 13px;
+}
+.keyGrid {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+}
+.keySettings h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  color: var(--teal);
+}
+.keySettings .grow {
+  min-width: 0;
+}
+.keyGrid label {
+  border: 1px solid #d2e0d7;
+  border-radius: 12px;
+  padding: 6px 8px;
+  font-size: 13px;
+  background: #fff;
+}
+.keyGrid select {
+  width: 66px;
+  font-weight: 900;
+  color: var(--teal);
+}
+@media (max-width: 1199px) {
+  .shortcutBtn span {
+    display: none;
+  }
+  .menu .shortcutBtn {
+    padding: 0 3px;
+  }
+}
 .menu .plain:first-child {
   margin-right: 2px;
 }

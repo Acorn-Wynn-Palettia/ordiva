@@ -15,6 +15,52 @@ from feedback_test import coop, exercise
 from playwright.sync_api import expect, sync_playwright
 
 
+def shortcut_checks(p, cell, click):
+    """Prove that build swaps, actions and card bindings survive a reload independently."""
+    loc = p.locator
+    keys = loc(".buildTool kbd")
+    expect(keys).to_have_text(list("123456"))
+    expect(loc("[data-tool=barracks], [data-tool=guard]")).to_have_count(0)
+    click("Decision cards")
+    click("Card shortcuts")
+    digit = loc('select[aria-label="Shortcut key"]')
+    card = loc('select[aria-label="Shortcut card"]')
+    digit.select_option("5")
+    card.select_option("logger")
+    click("Build")
+    miner = loc('select[aria-label="Miner"]')
+    miner.select_option("2")
+    expect(loc('select[aria-label="Forester"]')).to_have_value("1")
+    click("Actions")
+    loc('select[aria-label="Give order"]').select_option("J")
+    click("Close")
+    p.reload()
+    p.wait_for_selector(".board", timeout=45000)
+    expect(keys).to_have_text(list("213456"))
+    p.keyboard.press("1")
+    expect(loc(".placement select")).to_have_value("logger")
+    p.keyboard.press("Escape")
+    cell(-1, 0)
+    expect(loc(".inspector h2")).to_have_text("Hauler")
+    p.keyboard.press("j")
+    expect(loc(".placement")).to_be_visible()
+    p.keyboard.press("Escape")
+    p.keyboard.press("k")
+    expect(miner).to_have_value("2")
+    click("Reset this tab")
+    click("Actions")
+    expect(loc('select[aria-label="Give order"]')).to_have_value("J")
+    click("Reset this tab")
+    click("Card shortcuts")
+    digit.select_option("5")
+    expect(card).to_have_value("logger")
+    click("Close")
+    expect(keys).to_have_text(list("123456"))
+    print(
+        "PASS shortcut editor, key swap, remapped order, persistence and scoped resets", flush=True
+    )
+
+
 def modal_drag(p):
     """Release outside a field must keep the editor, draft and selection alive."""
 
@@ -140,6 +186,7 @@ def run(url, out, full, headless, *, desktop=None):
             print(f"{msg}   {loc('.time').inner_text()}   credits={credits()}", flush=True)
 
         shot("first-light")
+        shortcut_checks(p, cell, click)
         modal_drag(p)
         click("Advance one tick")
         expect(loc(".time")).to_have_text("Tick 1")
@@ -260,7 +307,14 @@ def run(url, out, full, headless, *, desktop=None):
             expect(loc("dialog")).to_contain_text("Relays reach 8 tiles")
             click("Start a new world")
             expect(loc(".time")).to_have_text("Tick 0")
-            loc("[data-tool=worker]").click()
+            expect(loc(".buildTool kbd")).to_have_text(list("123456789"))
+            click("Settings")
+            click("Build, unit & card shortcuts")
+            click("Card shortcuts")
+            loc('select[aria-label="Shortcut key"]').select_option("5")
+            expect(loc('select[aria-label="Shortcut card"]')).to_have_value("logger")
+            click("Close")
+            p.keyboard.press("1")
             expect(loc(".placement select")).to_have_value("")
             loc(".placement select").select_option("miner")
             click("Cancel")

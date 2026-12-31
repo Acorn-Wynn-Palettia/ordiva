@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   FileJson,
+  Keyboard,
   Pencil,
   Plus,
   Save,
@@ -19,6 +20,7 @@ import { Icon, Modal, NumberField, Tabs, Tool, cardName, useUI } from './ui'
 import {
   available,
   friendlyBases,
+  cardTargetVisible,
   type FreightRoute,
   unitLink,
   shipping,
@@ -137,7 +139,7 @@ function RuleRows({ card }: { card: Card }) {
 }
 type Props = { unit?: Unit; port: number; recipe?: string }
 export function CardsDialog({ unit, port, recipe }: Props) {
-  const { t, d, send, close, notify } = useUI()
+  const { t, d, send, close, notify, cardShortcuts } = useUI()
   const restricted = unit && !(unit.kind === 'core' && port > 0)
   const [target, setTarget] = useState<Kind>(
     unit?.cards[port] ? d.world.library[unit.cards[port]]?.target : unit?.kind || 'worker'
@@ -210,13 +212,21 @@ export function CardsDialog({ unit, port, recipe }: Props) {
               disabled={!!restricted}
               onChange={(e) => changeTarget(e.target.value as Kind)}
             >
-              {Object.keys(rules.operations).map((k) => (
-                <option key={k} value={k}>
-                  {t(k)}
-                </option>
-              ))}
+              {Object.keys(rules.operations)
+                .filter((k) => k === target || cardTargetVisible(g, k as Kind))
+                .map((k) => (
+                  <option key={k} value={k}>
+                    {t(k)}
+                  </option>
+                ))}
             </select>
           </div>
+          {tab === 'library' && (
+            <button className="soft" onClick={cardShortcuts}>
+              <Keyboard size={16} />
+              {t('shortcuts')}
+            </button>
+          )}
           {payer && (
             <span className="cost" data-testid="card-stock">
               {roomName(payer)}

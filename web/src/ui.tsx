@@ -9,11 +9,15 @@ import {
 } from 'react'
 import { X, type LucideIcon } from 'lucide-react'
 import { sprite } from './art'
+import type { Action } from './shortcuts'
 import { translator, type Lang, type T } from './i18n'
 import { roomName, type Data, type Price, type Room, type Send, type Sprite } from './model'
 
 export type UI = {
   t: T
+  operate: (action: Action) => void
+  keyTitle: (action: Action, label?: string) => string
+  cardShortcuts: () => void
   lang: Lang
   d: Data
   send: Send
