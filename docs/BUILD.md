@@ -16,13 +16,14 @@ npm --prefix web run build
 python launcher.py --no-browser --port 3717
 ```
 
-在同机打开 `http://127.0.0.1:3717/`。如需界面热更新，可另开终端运行 `npm --prefix web run dev`，使用 Vite 输出的本机地址。视觉开发和自动化应通过 `--data` 指定临时存档目录，以免改动玩家数据。
+在同机打开 `http://127.0.0.1:3717/`。省略 `--port` 时，启动器在存档目录的 `world.sqlite.port` 记住回环端口，以便同浏览器下次读取同一来源的快捷键。端口被占用时临时换端口，保留原记录。显式 `--port 0` 每次随机。如需界面热更新，可另开终端运行 `npm --prefix web run dev`，使用 Vite 输出的本机地址。视觉开发和自动化应通过 `--data` 指定临时存档目录，以免改动玩家数据。
 
 ## 构建与测试
 
 ```sh
 python -m unittest discover -s tests
 python -m scripts.size_probe
+python -m scripts.relay_probe --duels 500
 npm --prefix web run check
 python -m pip install -r requirements-build.txt
 python -m pip install -r requirements-test.txt
@@ -37,6 +38,8 @@ python -m playwright install chromium --only-shell
 
 可选性能检查 `python -m scripts.size_probe` 只用标准库，在内存中对四档拓荒地图各跑一局。它按实际价格造机、守四波，分别统计每刻模拟、四刻批量请求含 JSON 序列化的中位数、P95 和峰值，并恢复备份。结果受机器负载影响，不设固定时间门槛。它不含磁盘、网络或浏览器绘制，不能代替成品测试。
 
+另可运行 [relay_probe.py](../scripts/relay_probe.py) 做跨界实测。`python -m scripts.relay_probe` 从四档自由建造的实际开局铺信标、运货开拓并自动送木材。可选 `--duels 500` 会再分别从双方出发，在 500 个紧凑地图种子上攻击静止对手。它使用正常付费订单，单独运行，不作为每次构建的检查门槛。
+
 默认从锁文件执行 npm ci，复用已安装依赖时可加 `--skip-install`。桌面包在目标平台本机构建，保留 `_internal`。Web 构建同时输出可被静态服务器提供的 `web/dist-web/` 目录。独立 HTML 把字体、图片、解释器、标准库与代码装到一个文件中，不依赖 CDN。不同 URL 的浏览器存储可能独立。
 
 ```sh
@@ -47,7 +50,7 @@ python scripts/smoke.py out/Ordiva-web.zip --browser full
 
 选择与机器匹配的一行。脚本验证解压包，桌面版启动临时服务器，检查存档重启再以独立目录开局。Web 用文件 URL 测试。受管浏览器若禁用文件 URL，可在本地仅提供解压后的网页目录，使用 `python scripts/browser_test.py --url http://127.0.0.1:端口/Ordiva.html`，明确记录该测试未覆盖文件入口。每次测试需空存档或新的浏览器上下文。脚本优先使用 `CHROMIUM` 指定的可执行文件、系统 Chromium 或 Playwright 安装的浏览器。原始输出存放在被忽略的 `out/`。
 
-完整流程从真实入口检查弹窗拖动与关闭、七步教学、127 格视窗、多选换卡及重载后的快捷键。还运行 [feedback_test.py](../scripts/feedback_test.py) 和 [battle_test.py](../scripts/battle_test.py)。前者检查计时生产、信标扩展、殖民机按预设装货与开拓、补货、导入导出以及桌面协作，后者用独立空存档检查 1–4 岛、边界、邻岛点选、AI 攻城和中文读档。桌面版另有房主与对手的双浏览器实战。自动化不开放实际网卡。安装了 OpenSSL 命令行工具时，接口测试和解压后的桌面程序测试都会创建临时回环证书，并让校验证书的 TLS 客户端实际加入访客席位。缺少该工具时该项明确跳过。若 Python 运行时自带 TLS 禁信列表，打包时保留该项运行时依赖。构建不读取玩家的证书或私钥。
+完整流程从真实入口检查弹窗拖动与关闭、七步教学、127 格视窗、多选换卡及重载后的快捷键。[frontier_test.py](../scripts/frontier_test.py) 另从第二教程实测跳过、开拓、兵营卡、运输机载货重载交付和跨界放置信标。还运行 [feedback_test.py](../scripts/feedback_test.py) 和 [battle_test.py](../scripts/battle_test.py)。前者检查计时生产、信标扩展、殖民机按预设装货与开拓、补货、导入导出以及桌面协作，后者用独立空存档检查 1–4 岛、边界、邻岛点选、AI 攻城和中文读档。桌面版另有房主与对手的双浏览器实战。自动化不开放实际网卡。安装了 OpenSSL 命令行工具时，接口测试和解压后的桌面程序测试都会创建临时回环证书，并让校验证书的 TLS 客户端实际加入访客席位。缺少该工具时该项明确跳过。若 Python 运行时自带 TLS 禁信列表，打包时保留该项运行时依赖。构建不读取玩家的证书或私钥。
 
 ## 桌面联机
 

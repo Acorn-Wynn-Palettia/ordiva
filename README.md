@@ -6,7 +6,7 @@
 
 **Beta 1 预发行版**包括跨岛镜头、AI 势力、桌面协作和双人对抗。
 
-**当前开发版**提供多跳信标网络、计时生产、兵营、殖民机与运输机、批量装卡和三档经营型 AI。从 [GitHub Actions 开发构建](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/workflows/ci.yml?query=branch%3Allm%2Fgpt-py-react) 选择通过检查的提交，登录后下载平台制品。升级前先导出备份。当前开发版能读取本分支 v1–v3 存档，旧版不能读回 v4。
+**当前开发版**把拓荒群岛作为第二教程。可以跨房间铺信标、让兵营自动补员、让运输机按库存往返送货。按 **K** 统一管理快捷键。从 [GitHub Actions 开发构建](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/workflows/ci.yml?query=branch%3Allm%2Fgpt-py-react) 选择通过检查的提交，登录后下载平台制品。升级前先导出备份。当前开发版能读取本分支 v1–v4 存档，旧版不能读回 v5。
 
 ![Ordiva 中文实机画面，晨光岛的第一节教学](docs/images/first-light.jpg)
 
@@ -19,19 +19,21 @@
 3. 备好 95 晶币、4 木材、3 合金，建信标。建成后倒计时开始，守住三波即可通关。材料实验室仍可单独使用。
 4. 点击机器查看行动金与卡片。把「均衡采运」装到基地 1 号端口，给采运机装上「请示基地」，即可让多台机器共享同一个规则入口。
 
-**跨岛开局**　晨光岛为 15×15。其他模式可选 15、31、63、127 格边长。每跳管理半径固定为八格。31×31 及以上的邻岛旗标超出范围，只能经营主岛，无法完成拓荒或对抗的胜利目标。部分 15 格对抗图也只有一方能攻到对面。想跨岛可在新建界面选 15×15，拓荒、自由建造用种子 3，对抗用已验证双方都能进攻的种子 5。
+**第二教程 · 拓荒群岛**　晨光岛是单岛入门，使用 1–6 建造。胜利后点「下一课」，或直接在「世界与存档」新建拓荒群岛。九岛世界的建造键为 1–9，边长可选 15、31、63、127 格。想先练习短途运输，可选 15×15、种子 3。五项引导可以跳过，获胜仍需守住主基地和主岛信标、拥有分基地并清除四波敌人。
 
 **跨岛观察**　九岛世界中拖动画面即可跨岛。拉远时围绕画面中心显示 1–4 岛，可直接点选邻岛的地格和单位。放大只看一岛，缩放不会把镜头拉回主基地。
 
-**建设与补给**　点「管理网络」查看基地和信标连接。只有联网才能管理、运行卡片和补给，断线时生产和维修暂停。基地造建筑、采运机和殖民机，兵营造巡卫机，熔炉造运输机。给殖民机装货并接通信号，派它去旗标建立基地。新库存来自船上余货，后续可用运输机补给。
+**跨界中继**　点「管理网络」查看基地和信标连线。每跳最多八步。只要己方能看见、接得上且能付费，信标就能建到无主或敌方房间。完工后可以继续向前接力。信标不会占岛，普通建筑仍需本岛控制权。把装好货的殖民机派往联网的旗标才能建立基地。
 
-![两个信标把 B2 基地接到炮塔工地，界面同时显示两跳线路、每发费用和剩余工期](docs/images/management.jpg)
+**自动生产与补给**　给兵营装上「巡卫补员」，缺员时它会自动下单。让熔炉造一台运输机，选「配置自动物流 → 新建运输线路」，设置两座基地、物资、每趟上限和来源保留量，保存并装卡。缺货或满库时机器会等候，恢复后继续。两类卡都能离线执行。
 
-**批量装卡**　按住 Shift 点选或点「多选」，按机型选择决策卡。只给匹配且可操作的单位装卡，逐个扣所属基地的芯片。可在设置中绑定 Shift 加数字键。材料实验室可为熔炉制作自动补货卡。
+![运输机卡片编辑器，设置从 B2 到 C2，每趟最多运 3 木材，B2 保留 12](docs/images/logistics.jpg)
+
+**批量装卡**　按住 Shift 点选或点「多选」，按机型选择决策卡。只给匹配且可操作的单位装卡，逐个扣所属基地的芯片。在顶栏「快捷键」里可调整建造、实体操作和 Shift 加数字装卡。材料实验室可为熔炉制作自动补货卡。
 
 **基地对抗**　新建「对抗 AI 势力」后选简单、标准或困难。桌面版另有「双人对抗」。A2 和 C2 分别经营、争夺中岛和矿点。巡卫机可沿管理网络进攻，摧毁对方主基地即获胜。
 
-**联机与存档**　桌面版可在可信局域网或自备的公网 HTTPS 地址邀请一名玩家。双人对抗为敌对，其他非教学世界为协作，也能合作对抗 AI。房主管理时钟和存档。请先看[地址与证书设置](docs/PLAY.md#邀请另一名玩家)，只对外开放访客端口。四个槽位支持 JSON 备份。双人对抗存档仅限桌面版，其余模式可在同分支桌面与 Web 间迁移。独立 HTML 仅单人。
+**联机与存档**　桌面版可在可信局域网或自备的公网 HTTPS 地址邀请一名玩家。双人对抗为敌对，拓荒群岛、自由建造和对抗 AI 支持协作。晨光岛仅单人。房主管理时钟和存档。请先看[地址与证书设置](docs/PLAY.md#邀请另一名玩家)，只对外开放访客端口。四个槽位支持 JSON 备份。双人对抗存档仅限桌面版，其余模式可在同分支桌面与 Web 间迁移。独立 HTML 仅单人。
 
 ## 在源码目录运行
 
@@ -56,4 +58,4 @@ python launcher.py
 
 **Ordiva** is an automation and defense game. Build a supply chain, combine visible decision cards and zoom out to manage up to four islands at once. Defend the beacon or take on a rival colony. Desktop hosts can invite one guest for co-op or PvP on a trusted LAN or via their own reachable HTTPS endpoint. The standalone HTML edition supports solo play, including the AI rival. No model service is needed. Extract the playtest, start the launcher or open the portable HTML, then press **Begin**. See the [English quick start](docs/PLAY.md#english-quick-start).
 
-The development build adds linked beacons, timed construction, cargo-funded colonies, batch card shortcuts and three AI difficulties. For an inter-island game, select 15×15 and seed 3 for Frontier or Free build, or seed 5 for combat. With the fixed eight-tile range, larger rooms support home-island play only. Export your saves before upgrading. Older builds cannot read v4 saves.
+The development build adds a second, optional guide in Frontier. Try 15×15 and seed 3 for a short supply route. Extend the network across borders with paid beacons, settle an island with a colony ship, train replacement rangers at the barracks and set up a freight route. Press **K** to configure build, action and card keys. Export saves before upgrading. This build reads v1–v4 backups and writes v5. Older builds cannot open v5.
