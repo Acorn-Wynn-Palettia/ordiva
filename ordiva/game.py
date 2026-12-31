@@ -871,6 +871,38 @@ class Game:
             self.team["stats"]["spent"] += 2
             self.fx("harvest", tile, amount, u)
 
+    def _impact(self, u, target):
+        """Trace the center-to-center shot against completed walls of the defending side."""
+
+        def cover(x, y):
+            v = self.at.get((x, y))
+            if v and v["kind"] == "wall" and v["side"] == target["side"] and not v["job"]:
+                return v
+
+        x, y = pos(u)
+        tx, ty = pos(target)
+        dx, dy = abs(tx - x), abs(ty - y)
+        sx, sy = (1 if tx > x else -1), (1 if ty > y else -1)
+        # Compare the next grid crossings (1/2, 3/2, ... divided by
+        # the travel on that axis) by cross multiplication. No float ties.
+        next_x, next_y = dy, dx
+        while (x, y) != (tx, ty):
+            if next_x == next_y:
+                # Grazing one corner is open. Two walls meeting here seal it.
+                a, b = cover(x + sx, y), cover(x, y + sy)
+                if a and b:
+                    return min(a, b, key=lambda wall: int(wall["id"]))
+            step_x, step_y = next_x <= next_y, next_y <= next_x
+            if step_x:
+                x += sx
+                next_x += 2 * dy
+            if step_y:
+                y += sy
+                next_y += 2 * dx
+            if wall := cover(x, y):
+                return wall
+        return target
+
     def attack(self, u, target):
         # This boundary is shared by player orders, cards and raiders. A wall
         # has exactly the same allegiance and death rules as a mobile unit.
@@ -883,6 +915,9 @@ class Game:
         check(not u["cool"], "busy")
         if u["side"] != "wild":
             self.managed(u)
+        # Validate the requested shot first. Resolve cover again on every
+        # shot, including an existing order, before charging or applying damage.
+        target = self._impact(u, target)
         if kind == "tower":
             pay(
                 self.team,
