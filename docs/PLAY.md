@@ -15,13 +15,13 @@
 ## 从第一笔晶币到点亮信标
 
 1. 初次进入晨光岛，按左上「开始运行」。黄色采运机会从金色晶簇采集晶币，回到基地相邻格后才计入库存。右上可暂停、单步或切换 1、2、4、8 倍速。
-2. 点下方绿色伐木机，在基地三步内的高亮地块放置。保留至少一条进出基地的通道。木材运到后才够建造炮塔、熔炉。
+2. 点下方绿色伐木机，在高亮地块放置，给基地留出装卸通道。建造要等几刻。木材运到后再建炮塔、熔炉。
 3. 在基地和未来信标附近放炮塔，留意它的四格射程。在空地建熔炉。预装冶炼卡会在基地有至少 100 晶币、2 木材且合金不足 5 时工作。
-4. 在材料实验室试着注册「日光玻璃」。每份 10 晶币加 1 木材，标价 14 时原料总值 18，满足严格折损。注册后仍要生产才有库存。可以回收并在图层中查看。
-5. 留出 95 晶币、4 木材、3 合金，建造信标。28 刻后开始第一波进攻。房间边缘出现红色袭击者时，用炮塔、巡卫机或墙体保护基地和信标。友方攻击不会生效。受损实体可手动修复。
+4. 备好 95 晶币、4 木材、3 合金，建造信标。建成 28 刻后首波敌人从世界外侧逼近。入口会提前三刻亮起警告。可用炮塔、巡卫机或墙体守住基地。友方攻击无效。
+5. 受损实体可手动修复。每座基地同时修一个目标，花 12 晶币再加中继费，累计联网六刻后最多恢复 24 点耐久。
 6. 三波结束且信标存活即获胜。可以继续建设或从左上角新建另一局。所有教学步骤都可主动跳过，跳过不发资源、不完成胜利条件。
 
-遇到停运，先点选机器看「行动」、行动金和货舱，再看路径图层。自动采运会预留返航、采集和卸货成本。遇到临时占位会重新找路或短暂等待。点如「从 B2 补充行动金」的按钮可把本基地的晶币划给它，最多补到 48。点「召回」可要求返航，行动金耗尽的返航机器每四刻最多拖回一格。拖援不能穿墙、穿人或代替正常采集。若所有卸货格都被占住，请手动移开挡路单位或拆墙。
+遇到停运，先看「管理网络」图层及机器的「行动」、行动金和货舱。自动采运会预留返航、采集和卸货成本，遇临时占位会绕路或等候。联网时点「从 B2 补充行动金」一类按钮可从当前供给基地补至 48。行动金耗尽的返航机器每四刻最多拖回一格，不能穿过墙或其他单位。断联要先恢复网络，卸货格全被占用时要先清出通道。
 
 ## 让熔炉持续生产
 
@@ -31,7 +31,7 @@
 
 ## 用卡片组织协作
 
-- 点击机器的 0 号端口，选择卡片并装载。每次安装或换卡从**所属基地**扣 2 枚芯片。机器出岛后仍从原基地扣。卸载不返还，运行不重复扣芯片。卡库上方显示实际付款岛和库存。
+- 点击支持装卡的实体的 0 号端口。安装或换卡从**所属基地**扣 2 枚芯片，经中继时另计晶币损耗。卸载不返还，运行不重复扣芯片。卡库显示付款岛和库存。
 - 主基地有 14 枚启动芯片，晨光岛的采晶机已用 2 枚。点顶部芯片或选基地，用 48 晶币和 2 木材预付一批，24 刻后得到 2 枚。每岛同时只能做一批，最多备货到 16 枚。已装的卡片不占库存。
 - 可逐岛勾选「自动补到 4 枚」。存量可再补一整批且扣完后还剩至少 100 晶币、2 木材时开工。关掉自动补货后，已付费的批次继续完成。各岛可以并行生产。
 - 每刻重新从 0 号卡的第一行开始，执行首个匹配动作。编辑副本只改变新卡，装载后才影响机器。可添加、排序条件，末行始终是默认动作。
@@ -41,23 +41,43 @@
 
 ## 拓荒和自由建造
 
-点击左上角 Ordiva，选择空存档新建。拓荒和自由建造均有九个 15×15 的相连房间。建造时要**自行选择预装卡**，否则机器将处于待命。优先启动采晶机、伐木机和冶炼，再建防线。主岛基地被摧毁即失败。
+点击左上角 Ordiva，选空槽新建。教程固定 15×15，正式世界由九间同尺寸的房间组成，可选 15×15、31×31、63×63 或 127×127。优先启动采晶、伐木和冶炼，再布防。主基地被摧毁即失败。
 
-选中巡卫机，打开世界地图，在右侧选择房间后点「前往旗标」。也可以下达手动指令后用地图或方向键切换房间并点选落脚格。切换房间会保留正在下令的单位。世界地图能查看基地库存，点击基地或移动单位即可定位。
+**要体验跨岛玩法，建议选 15×15。** 拓荒和自由建造可用种子 3，对抗可用种子 5。旗标随种子偏移，部分地图的旗标超出信号范围。31×31 及以上适合单岛经营和防守。当前每跳固定八格，只能在控制岛建信标，无法接到邻岛旗标，拓荒和对抗在这些尺寸下无法达成胜利目标。
 
-巡卫机抵达旗标或附近两步内后，点旗标或巡卫机并选择「建立基地」。原基地支付 125 晶币、6 木材、2 合金。旗标上的己方移动单位会让到相邻空格，没位置时先清出一格。新基地获得 80 晶币、4 枚本地芯片和这台巡卫机。各岛分别记账。
+### 生产与管理网络
 
-**信标中继**　采运机和巡卫机可在本岛基地或本岛信标三步内部署。建筑需要在己方已建基地的岛上，并在当前视野内。派巡卫机侦察也能选址。每岛可放一个信标，持续提供十步视野。放置时青色标出信标扩展的范围。失去中继后已部署的机器仍能行动。
+打开地图图层中的「管理网络」。基地为起点，可以连续建多座信标。每段连接最多八步，横纵步数相加。信标能观察十步，看到目标后仍需联网才能指挥它。失去连接后下游会暂停，接上原线路或替代线路后恢复。可先铺设冗余信标，再拆掉旧节点。
 
-拓荒模式要求主岛保有信标、至少两座基地并消灭四波敌人。自由建造只在主动召来敌人时发生袭击。两者从第二波起每波有一台紫色劫掠者优先截击载货采运机。红色袭击者仍会扑向信标和基地。留意运输线上的防守空隙。
+| 生产者 | 产物和耗时（刻） |
+| --- | --- |
+| 基地 | 采运机 3、殖民机 6、墙体 2、炮塔 5、熔炉 5、信标 4、兵营 6 |
+| 兵营 | 在设施三步内制造巡卫机 5 |
+| 熔炉 | 在设施三步内制造运输机 4 |
+| 殖民机 | 在邻岛旗标建立基地 8 |
+
+在己方已控制的房间内点选联网的高亮地块。开工即占格、预付材料和预装卡费用，完成前不能使用。每个兵营和熔炉同时只能组装一台机器。生产者被毁会损失它尚未交付的订单。已交付的机器不会随生产者消失。
+
+每过一道信标，加收传输价值的 5%，一笔合计后向上取整，用晶币支付。例如经两跳给机器补 40 行动金，基地支出 44 晶币。炮塔直连每发 2 晶币，经两跳则每发 3 晶币。固定设施使用本岛线路，移动机器可由沿途的友方网络接管。实体运货靠自己的行动金移动，装卸不另收中继费。
+
+### 用殖民机开拓
+
+1. 在基地三步内备好殖民机，选择「装货」。每艘载重 384。预设按舱位分配，库存不足时先装能装的部分。按「⅓ 晶币 · 均衡」满载可带 128 晶币、12 木材、4 合金、4 芯片。换预设只会补货，要清空请在基地附近点「卸货」。
+2. 将信标铺到己方岛边，确认到旗标的路线和旗标本身都在信号内。选中殖民机，在世界地图选择邻岛，点「前往旗标」。也可先下令再用方向键切换房间，点选落脚格。
+3. 到旗标两步内点「建立基地」。从货舱扣 45 晶币、6 木材、2 合金，还需至少留下 68 晶币用于造采运机。旗标上的友方移动单位会让到相邻空格，没空位要先清路。八刻后殖民机转为新基地，余额直接成为当地库存。按上面的均衡满载例子，开局有 83 晶币、6 木材、2 合金、4 芯片。没带芯片就没有芯片。
+4. 后续补给用可反复装卸的运输机。两种机型都可以在己方基地三步内装卸，只有殖民机能建基地。新基地自成网络，可独立生产。世界地图可定位移动单位和查看各基地库存。
+
+拓荒要求主岛保有信标、至少两座基地并消灭四波敌人。自由建造可主动召来一波。敌人从整个世界外侧进入，或从视野和管理范围外的岩石巢穴出动。岛间接缝不出怪。第二波起每波有一台紫色劫掠者优先截击载货采运机。红色袭击者会扑向信标和基地。
 
 ## 操作和存档
 
-拖动平移，滚轮或双指缩放，准星回到当前房间中心。九岛世界放大时只看一岛，缩小时依据画面中心逐步显示周围 1–4 岛。拖过边界会改变右侧房间标识和上方库存。看准岛名和世界坐标，可以直接点邻岛的地块、建筑或旗标。空格运行或暂停，句号单步，数字 1–7 建造，M 看地图，C 打开卡库，H 查看帮助，右键或 Esc 取消。窗口中的设置可切换中文或英文。打开对话框会暂停当前时间，关闭后恢复。
+拖动平移，滚轮或双指缩放，准星回到当前房间中心。放大只看一岛，拉远围绕画面中心显示 1–4 岛。可直接点邻岛地块、建筑或旗标。空格运行或暂停，句号单步，数字键按下方标号建造，M 看地图，C 打开卡库，H 查看帮助，右键或 Esc 取消。文本框拖选出窗再松手不会关闭对话框。
+
+**批量装卡**　按住 Shift 逐个点选，或用「多选」按钮。选择卡片后可选中相同机型的全部实体，再「为选中实体装卡」。系统按顺序处理兼容的 0 号端口，逐个收费，列出跳过的原因。「设置 → 装卡快捷键」可给卡片分配 Shift 加数字键，选好实体再按键。绑定只保存在当前浏览器，导入存档后请核对本地卡库。
 
 每次成功操作自动保存。四个槽位共享自建卡库，库存和进度分开。桌面默认保存到 Windows 的 `%LOCALAPPDATA%\Ordiva\world.sqlite` 或 Linux 的 `$XDG_DATA_HOME/ordiva/world.sqlite`（默认 `~/.local/share/ordiva/world.sqlite`）。Web 版保存在当前浏览器和来源，移动 HTML 文件、切换浏览器或清除站点数据可能使进度不可用。要迁移时点左上「世界与存档」，在源槽点向下箭头导出 JSON，在目标槽点向上箭头选取备份并导入。已有世界须确认覆盖。备份包含这个世界和共享自定义卡库，不含模型配置、额度和联机凭据。导入合并卡库，保留其他槽。请保管好备份，只导入可信来源的文件。本格式不读取历史分支存档。
 
-**从 Beta 1 升级**　更新前先导出备份。此开发版会把本分支旧版各方的共享芯片转入仍存活的主基地。既有前哨从零库存开始，已装卡不变，超过 16 枚的旧库存可以继续使用。新版保存后旧版无法读回，回到 Beta 1 时请使用原备份。
+**升级前先导出备份。** 本开发版可读取同分支的 v1–v3 备份。已建成的旧实体无需重新支付，既有基地库存保留，原来共享的芯片一次性转入各自存活的主基地。旧教程的材料步骤会转到信标。升级后的 v4 存档无法由旧版读回。
 
 拓荒、自由建造和对抗 AI 在设置中可选「离线推进」。再次读取时，按上次操作后经过的秒数每秒补算一刻，最多 300 刻，敌人也会行动。默认关闭。
 
@@ -65,9 +85,9 @@
 
 新建「对抗 AI 势力」可在桌面或独立 HTML 中游玩。桌面另有「双人对抗」，新建后点「邀请对手」开房。房主从 A2、对手从 C2 起步。双方各有 395 晶币和 14 枚芯片。双方可以采同一处矿、争夺中岛 B2，主基地先被摧毁的一方落败。
 
-- 选巡卫机，在世界地图点「进攻」加敌岛名，或在检查器点「出击」后选择目标格。巡卫机会攻击该格并驻守，目标移动后不会被隔空跟踪。自动模式下卡片命中追击或守卫时，还会沿途接敌。出击可动用返程行动金。可主动补给或召回，行动金不足时进入返航。
+- 选巡卫机，在世界地图点「进攻」加敌岛名，或在检查器点「出击」后选择目标格。巡卫机会攻击该格并驻守，目标移动后不会被隔空跟踪。自动模式下卡片命中追击或守卫时，还会沿途接敌。出击可动用返程行动金。可主动补给或召回。出击途中行动金不足时先尝试从覆盖基地付费补给，仍不足再返航。
 - 敌方基地位置以红色标识。双方主岛位置公开，其他敌军及前哨依赖当前视野。攻下非主基地会清空该岛库存、移除所属设施，幸存机器会退回所属阵营的主岛。旗标可重新争夺。
-- AI 会为熔炉配卡、调整采运分工，并根据眼前的防线选择前哨、增援或回防。双人合作可以共同迎战 AI，双人对抗由另一名玩家控制敌方。对抗局没有信标胜利或胜后续玩。
+- 简单、标准、困难用相同的资金、工期、视野和网络规则。简单扩张和出兵较慢，标准会派兵支援与改选侧翼，困难会保留近期侦察记录，经营多座基地、调运物资和撤回伤兵。封锁交通和切断信标对双方都有效。
 
 ## 邀请另一名玩家
 
@@ -88,17 +108,21 @@
 
 Extract the entire archive. Keep the desktop launcher's `_internal` folder next to the executable. Windows and Linux open a local browser window. The portable HTML edition contains its own Python interpreter. It needs a modern browser with WebAssembly and IndexedDB. A managed browser may block local pages.
 
-Select **Begin**, then place a **Forester** near the base. Build a **Sentry** near the future beacon and a **Foundry** to refine alloy. Try a recipe in the materials lab. Build the beacon with 95 credits, 4 timber and 3 alloy. Keep the base and beacon alive through three waves. Choose the Ordiva menu for other saves and modes.
+Select **Begin**, then place a **Forester** near the base. Wait for timber, build a **Sentry** and a **Foundry**, and refine three alloy. Build the beacon with 95 credits, 4 timber and 3 alloy. Keep the base and beacon alive through three waves. Use the Ordiva menu for other saves and modes.
 
-Select a machine to inspect its wallet, cargo, orders and card ports. Cards run from the first matching row. Port 0 is automatic, ports 1 and 2 are callable. Each installation costs 2 chips. In Frontier and Free build, choose a starter card yourself. Use the world map to send a ranger to a flag, or keep an order active across rooms with the arrow keys. Settle directly on the flag with a free neighboring tile. A stranded machine can draw credits from home or take a slow tow home. Frontier needs two bases, a home beacon and four cleared waves.
+Select a machine to inspect its credits, cargo and orders. A card runs the first matching rule. Port 0 is automatic, ports 1 and 2 are callable. Shift-click units or use **Multi-select** to install a card on compatible port 0s. Bind Shift and a digit in Settings. Incompatible, disconnected and unchanged units are skipped.
 
-Drag to pan, use the wheel or pinch to zoom. Space toggles the clock, period steps, 1–7 build, M opens the world map, C opens cards and H shows help. The game saves locally. Offline progression is optional in Frontier, Free build and Rival colony. Model services are optional and never needed to play.
+Drag to pan, use the wheel or pinch to zoom. Space toggles the clock, period steps, digits select construction, M opens the world map, C opens cards and H shows help. The game saves locally. Offline progression is optional in Frontier, Free build and Rival colony. Model services are optional.
 
 Register a recipe in **Materials lab**, choose a foundry, then **Automate**. Adjust the target stock, save and install the card in port 0. Each batch uses the same ingredients as manual production and shares the six-tick smelting cooldown.
 
-**Local chips** come from a machine’s home base, even when it travels. Start with 14 chips at the capital and 4 at each new outpost. Select the chip counter or a base to pay 48 credits and 2 timber for 2 chips in 24 ticks. Each base makes one batch at a time and can stock up to 16. Installed cards consume no further chips. Optional automatic restocking aims for 4 and leaves at least 100 credits and 2 timber after payment. Turning it off lets paid batches finish.
+**Local chips** come from a machine’s home base. Each installation costs 2 chips. Start with 14 chips at the capital. Each new outpost only has the chips it received by ship. Select the chip counter or a base to pay 48 credits and 2 timber for 2 chips in 24 ticks. Each base makes one batch at a time and can stock up to 16. Installed cards consume no further chips. Optional restocking aims for 4 and leaves at least 100 credits and 2 timber after payment.
 
-**Beacons** let you deploy machines within 3 steps of the local beacon or base. Build structures in live friendly sight on a settled island. Use scouts or extend sight by placing a beacon with a 10-step radius. Teal highlights its reach. In Frontier and Free build, watch for purple harriers intercepting loaded haulers from wave two onward.
+**Management network**. Chain beacons up to eight steps apart on your own island. Sight reaches ten steps from a beacon. Orders, cards, credit transfers, construction and repairs require a live link. Each relay costs an extra 5% of the value sent, rounded up once in credits. Broken links pause work. Orders take time and charge up front. Build rangers within three steps of a completed barracks and freighters within three steps of a completed foundry. Each base can repair one target at a time for up to 24 health every six ticks.
+
+**Crossing**. Choose 15×15 with seed 3 for Frontier or Free build, or seed 5 for combat. In larger rooms the fixed network cannot reach a neighboring flag, so you cannot settle another island or complete victory objectives. To expand, load a colonizer at a base. Use the balanced preset, extend a live route to a flag, and select **Move to flag**. Within two steps, select **Settle island**. This consumes the ship and 45 credits, 6 timber and 2 alloy from the hold. Leave at least 68 more credits for a hauler. After eight ticks the remaining cargo becomes the local stock. Use freighters for subsequent deliveries.
+
+Frontier requires two bases, a home beacon and four cleared waves. Watch the outer world boundary and unseen dens. Purple harriers hunt loaded haulers from the second wave onward.
 
 Zoom out to see up to four islands around the camera center. Select a tile across a seam or drag into the next room. **Rival colony** pits you against an economic AI. **Player duel** on desktop assigns the other seat to a human rival. Hold your capital and destroy theirs. Select a ranger and choose **Assault** on the map or in the inspector. The ranger can spend return funds to attack the specified tile. An active card resolving to hunt or defend also engages enemies along the route. The two sides share deposits but have separate stocks and sight.
 
