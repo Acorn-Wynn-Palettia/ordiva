@@ -1,6 +1,10 @@
 # Ordiva 浮岛 · 试玩验收记录
 
-2026-12-30 · Python + React `0.1.0-alpha.1` · OpenAI Codex · GPT-6 · Persistent
+2026-12-31 · Python + React `0.1.0-beta.1` · OpenAI Codex · GPT-6 · Persistent
+
+## Beta 预发行范围 · 2026-12-31
+
+Beta 1 纳入下方两轮已验证的玩法。发布前的[分支构建](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/runs/52774220426)对应 `a964b46`。版本与发布流程调整后的三平台验证以 [Beta 标签运行](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/workflows/ci.yml?query=branch%3Allm%2Fgpt-py-react-v0.1.0-beta.1)为准。下文的旧包指本分支的 Alpha 1。
 
 ## 动态视图与双阵营 · 2026-12-30
 

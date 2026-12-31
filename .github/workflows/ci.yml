@@ -86,7 +86,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF_NAME" =~ ^llm/gpt-py-react-v[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]]
+          [[ "$GITHUB_REF_NAME" =~ ^llm/gpt-py-react-v[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta)\.[0-9]+$ ]]
           for ref in "tags/$GITHUB_REF_NAME" heads/llm/gpt-py-react; do
             actual="$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/$ref" --jq .sha)"
             [[ "$actual" == "$GITHUB_SHA" ]]
@@ -97,17 +97,23 @@ jobs:
           done
           sha256sum "${files[@]}" > SHA256SUMS.txt
           {
-            echo 'Ordiva · 浮岛试玩版 · Python + React'
+            echo 'Ordiva · 浮岛 · Python + React'
+            echo
+            echo '拉远镜头同时管理至多四座岛、挑战独立经营的 AI，或在桌面版邀请一名玩家协作或对抗。支持局域网和自备 HTTPS 的公网房间。另有跨岛调度、自动补货与存档导入导出。'
             echo
             echo '完整解压后，Windows 运行 Ordiva.exe，Linux 运行 ./Ordiva，Web 版用现代浏览器打开 Ordiva.html。桌面程序未签名。'
-            echo '第一局点「开始运行」，运回晶币、采伐木材，建造信标并守住三波。无需模型账号。旧版存档不通用。'
+            echo '第一局点「开始运行」，运回晶币、采伐木材，建造信标并守住三波。无需模型账号。更新前请备份存档。不同实现分支的存档不通用。'
+            echo
+            echo 'Zoom out across up to four islands, challenge an AI colony, or host desktop co-op and PvP on a trusted LAN or your own HTTPS endpoint. Web is solo only. Cross-network play has not yet been field-tested.'
             echo
             echo 'Extract the whole archive. Open the desktop launcher or Ordiva.html, then select Begin. No model account is required.'
             echo
-            echo "[玩法指南 · How to play](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/PLAY.md) · [验证范围 · Checks](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/ACCEPTANCE.md)"
+            echo "桌面联机仅限互信玩家，跨设备和实际公网可达性尚未实测。独立网页仅限单人。"
+            echo
+            echo "[更新记录 · Changes](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/CHANGELOG.md) · [玩法指南 · How to play](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/PLAY.md) · [验证范围 · Checks](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/ACCEPTANCE.md)"
             echo
             echo "Build $GITHUB_SHA"
           } > notes.md
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --prerelease --latest=false --title "Ordiva · 浮岛试玩版 ${GITHUB_REF_NAME##*-v}" \
+            --verify-tag --prerelease --latest=false --title "Ordiva v${GITHUB_REF_NAME##*-v}" \
             --notes-file notes.md "${files[@]}" SHA256SUMS.txt

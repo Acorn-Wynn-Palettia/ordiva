@@ -1,6 +1,6 @@
 # Ordiva 更新记录
 
-## 开发分支 · 2026-12-30 · 尚未发布
+## Python + React · [0.1.0-beta.1](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/tag/llm/gpt-py-react-v0.1.0-beta.1) · 2026-12-31 · 预发行
 
 - 九岛世界支持连续拖动。镜头放大只看一岛，拉远根据画面中心渐显至多四岛。跨边界点选、路径、图层和建造共用世界坐标。
 - 桌面新增公网 HTTPS 房间，可指定 IPv4 或域名和端口，支持游戏直接提供 TLS 或同机反向代理。保留可信局域网 HTTP、单次邀请与房主时钟。

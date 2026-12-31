@@ -2,9 +2,9 @@
 
 在一座会自行运转的浮岛上，给机器装上你设计的决策卡。让采运机把晶币和木材运回基地，把木材炼成合金，最后点亮信标，守住从岛边登陆的袭击者。
 
-**[下载已发布的 alpha.1](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/tag/llm/gpt-py-react-v0.1.0-alpha.1)** · [玩法与启动指南](docs/PLAY.md) · [构建](docs/BUILD.md) · [实测范围](docs/ACCEPTANCE.md)
+**[下载 Ordiva v0.1.0-beta.1](https://github.com/Acorn-Wynn-Palettia/ordiva/releases/tag/llm/gpt-py-react-v0.1.0-beta.1)** · [玩法与启动指南](docs/PLAY.md) · [构建](docs/BUILD.md) · [实测范围](docs/ACCEPTANCE.md)
 
-**本分支的新功能**请从 [GitHub Actions 开发构建](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/workflows/ci.yml?query=branch%3Allm%2Fgpt-py-react) 选择通过检查的提交，在运行页底部按平台下载制品。上方 alpha.1 是较早的试玩包。
+**预发行版**包括跨岛镜头、AI 势力、桌面协作和双人对抗。后续开发版请从 [GitHub Actions 开发构建](https://github.com/Acorn-Wynn-Palettia/ordiva/actions/workflows/ci.yml?query=branch%3Allm%2Fgpt-py-react) 选择通过检查的提交，在运行页底部按平台下载制品。
 
 ![Ordiva 中文实机画面，晨光岛的第一节教学](docs/images/first-light.jpg)
 

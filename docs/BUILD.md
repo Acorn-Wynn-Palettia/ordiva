@@ -80,4 +80,4 @@ play.example.org {
 
 [ci.yml](../.github/workflows/ci.yml) 在工作分支推送、目标为工作分支的 PR 和匹配标签推送时构建，另声明手动入口。GitHub 的手动入口受默认分支工作流可见性限制。Windows、Linux、Web 各自运行规则测试、打包和解压入口测试。构建只读仓库，不持久化 checkout 凭据，外部 Actions 使用完整提交 SHA。开发制品以平台和提交命名，保留 30 天。
 
-普通工作不打标签。发布必须符合[任务书 2.5](specification.md#25-交付--v212--codex)和用户授权。核对 `ordiva/__init__.py`、`web/package.json` 和锁文件的产品号。对已通过分支检查的提交创建新轻量标签 `llm/gpt-py-react-vX.Y.Z-alpha.N`，仅推送该标签。发布任务不检出项目代码，仅读取同次工作流的三份压缩包，校验分支及标签指向，再生成 SHA-256 清单。使用预发行标记且不设为最新。出现冲突或重名时停下，禁止覆盖或重打已有标签。
+普通工作不打标签。发布必须符合[任务书 2.5](specification.md#25-交付--v221--codex)和用户授权。核对 `ordiva/__init__.py`、`web/package.json` 和锁文件的产品号。对已通过分支检查的提交创建新轻量标签 `llm/gpt-py-react-vX.Y.Z-alpha.N` 或 `llm/gpt-py-react-vX.Y.Z-beta.N`，仅推送该标签。发布任务不检出项目代码，仅读取同次工作流的三份压缩包，校验分支及标签指向，再生成 SHA-256 清单。使用预发行标记且不设为最新。出现冲突或重名时停下，禁止覆盖或重打已有标签。
