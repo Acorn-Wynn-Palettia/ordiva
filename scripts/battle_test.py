@@ -28,10 +28,16 @@ def new(page, name, slot, seed=3, difficulty=None):
         ]
         level.select_option(difficulty)
         size = page.locator('select[aria-label="Room size"]')
+        seed_input = page.locator("dialog input[type=number]")
+        seed_input.fill("3")
+        expect(page.locator("dialog")).to_contain_text("only one side")
+        expect(seed_input).to_have_value("3")
         size.select_option("63")
         expect(page.locator("dialog")).to_contain_text("victory objective is out of reach")
         button(page, "Use 15×15 · seed 5 for a crossing").click()
         expect(size).to_have_value("15")
+        expect(seed_input).to_have_value("5")
+        expect(page.locator("dialog")).not_to_contain_text("only one side")
         expect(level).to_have_value(difficulty)
     else:
         expect(level).to_have_count(0)

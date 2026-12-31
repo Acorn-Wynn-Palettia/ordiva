@@ -154,6 +154,58 @@ class ConflictTest(unittest.TestCase):
         self.assertEqual(player_view(g, "opponent")["effects"][-1]["type"], "shot")
         self.assertEqual(player_view(g)["effects"][-1]["type"], "hit")
 
+    def test_suggested_duel_seed_supports_a_paid_attack_from_either_capital(self):
+        # Run each opening against an idle seat. Geometric range alone is not
+        # sufficient: a central outpost and a passable route must actually work.
+        for side in ("me", "opponent"):
+            with self.subTest(side=side):
+                self._play_crossing(side)
+
+    def _play_crossing(self, side):
+        g = fresh("duel", 5)
+        host = Game(g)
+        host.observe()
+        east = side == "opponent"
+        seat = host.other if east else host
+        sign = 1 if east else -1
+        home = CAPITALS[side]
+        target = g["rooms"]["-1,0" if east else "1,0"]
+
+        def build(kind, x, y, card=None):
+            return seat.run(dict(op="build", kind=kind, x=x, y=y, card=card))
+
+        def until(t):
+            host.advance(t - g["tick"])
+
+        build("worker", 13 * sign, 0, "logger")
+        build("worker", 14 * sign, -sign, "miner")
+        until(16)
+        build("forge", 16 * sign, sign, "foundry")
+        until(66)
+        build("beacon", 8 * sign, 1)
+        build("barracks", 13 * sign, sign)
+        ship = build("colonist", 11 * sign, 0)
+        until(102)
+        for preset in ("metal", "funds"):
+            seat.run(dict(op="loadCargo", id=ship, room=home, preset=preset))
+        flag = g["rooms"]["0,0"]
+        seat.run(dict(op="order", id=ship, action="move", x=flag["x"], y=flag["y"]))
+        until(127)
+        seat.run(dict(op="expand", id=ship, room=flag["id"]))
+        until(139)
+        self.assertEqual((flag["core"], flag["chips"]), (ship, 0))
+        build("beacon", -6 * sign, -1 if east else 0)
+        until(160)
+        front = build("guard", 11 * sign, sign, "patrol")
+        until(168)
+        rear = build("guard", 12 * sign, 0, "patrol")
+        until(176)
+        for uid in (front, rear):
+            seat.run(dict(op="order", id=uid, action="assault", x=target["x"], y=target["y"]))
+        until(270)
+        self.assertIsNone(target["core"])
+        self.assertEqual(player_view(g, side)["state"], "won")
+
     def test_ai_funds_development_scouts_and_breaks_an_unprotected_capital(self):
         for seed in (5, 7, 78):
             with self.subTest(seed=seed):

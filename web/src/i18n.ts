@@ -319,8 +319,8 @@ const words: Record<string, [string, string]> = {
     '每跳固定 {0} 格。部分种子即使在岛边建信标，也接不到任何邻岛旗标。',
   ],
   islandRoutes: [
-    'Relay range is {0} tiles. Some seeds leave one or both sides without a route to the central flag.',
-    '中继半径固定为 {0} 格。部分种子下，一方或双方的网络可能无法接到中岛旗标。',
+    'Each relay reaches {0} tiles. On some maps only one side can get close enough to attack the enemy capital. Try seed 5 for routes both ways.',
+    '每跳固定 {0} 格。部分地图仅有一方能进入攻击敌方主基地的射程。想让双方都能进攻，可选种子 5。',
   ],
   connectedMap: ['Use {0}×{0} · seed {1} for a crossing', '改用可跨岛地图 · {0}×{0} · 种子 {1}'],
   badSize: [
