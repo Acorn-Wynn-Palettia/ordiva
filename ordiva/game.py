@@ -280,20 +280,28 @@ class Game:
 
     def build(self, cmd):
         p = self.coords(cmd)
-        rid = self.rid(p)
-        room = self.room(rid)
+        site = self.g["rooms"][self.rid(p)]
         kind = cmd.get("kind")
         check(type(kind) is str and kind in BLUEPRINTS and kind not in ("core", *WILD))
+        # A remote beacon belongs to the supplying network, never to the landowner.
+        # Resolve its payer from the live graph, not a room ID supplied by the client.
+        core = self.units.get(site["core"])
+        if kind == "beacon" and (not core or core["side"] != self.side):
+            node = self.net.channel(p)
+            check(node, "offline")
+            room = self.room(node["home"])
+        else:
+            room = self.room(site["id"])
         check(self.radius == HALF or p in sight(self.g, self.side), "needSight")
-        hops = self.net.hops(p, rid)
+        hops = self.net.hops(p, room["id"])
         check(p not in self.blocks, "occupied")
         self.check_space()
         source = production.producer(self, room, kind, p, cmd.get("producer"))
-        if kind not in MOBILE:
+        if kind not in MOBILE and core:
             # Leave a path out of the dock for loaded workers.
             free = [
                 n
-                for n in neighbors(pos(room))
+                for n in neighbors(pos(site))
                 if n != p
                 and n not in self.tiles
                 and (n not in self.at or self.at[n]["kind"] in MOBILE)
@@ -308,7 +316,7 @@ class Game:
             self.team["stats"]["spent"] -= FULL
         if key:
             room["chips"] -= FEE
-        u = self.add(kind, p, rid, key)
+        u = self.add(kind, p, room["id"], key)
         production.commission(u, kind, source["id"])
         return u["id"]
 
@@ -922,7 +930,9 @@ class Game:
         if self.g["tick"] % 2:
             return
         targets = [
-            v for v in self.units.values() if v["kind"] in ("beacon", "core") and v["home"] == "0,0"
+            v
+            for v in self.units.values()
+            if v["kind"] in ("beacon", "core") and self.rid(pos(v)) == "0,0"
         ]
         for v in sorted(targets, key=lambda t: t["kind"] != "beacon"):
             path = self.path(u, set(neighbors(pos(v))))
@@ -1110,7 +1120,11 @@ class Game:
         if g["mode"] in BATTLES:
             return
         base = g["rooms"]["0,0"]
-        kinds = {u["kind"] for u in self.units.values() if u["home"] == "0,0" and not u["job"]}
+        kinds = {
+            u["kind"]
+            for u in self.units.values()
+            if not u["job"] and (u["kind"] in WILD or self.rid(pos(u)) == "0,0")
+        }
         enough = g["mode"] != "frontier" or sum(bool(r["core"]) for r in g["rooms"].values()) >= 2
         won = (
             g["wave"] >= g["target"]

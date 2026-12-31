@@ -128,7 +128,7 @@ def _unit(sim, uid, u, ids, fields):
     team = account(sim.g, u["side"] if own else "me")
     check(home in sim.g["rooms"] and integer(u["hp"], 1, BLUEPRINTS[kind]["hp"]))
     point = sim.coords(u)
-    check(kind in MOBILE or home == sim.rid(point))
+    check(kind in MOBILE or kind == "beacon" or home == sim.rid(point))
     check(integer(u["fuel"], 0, FULL if own and kind in MOBILE else 0))
     check(integer(u["cool"], 0, 6))
     freight = u["freight"]
@@ -206,7 +206,8 @@ def _jobs(units, rooms, size):
             check(u["freight"].get("credit", 0) >= BLUEPRINTS["worker"]["credit"])
             continue
         check(kind == u["kind"] and not producer["job"] and not u["freight"])
-        check(u["home"] == producer["home"] == room_id(*pos(u), size))
+        check(u["home"] == producer["home"])
+        check(kind == "beacon" or u["home"] == room_id(*pos(u), size))
         if producer["kind"] != "core":
             check(dist(pos(u), pos(producer)) <= DEPLOY_REACH)
             check(producer["id"] not in busy)

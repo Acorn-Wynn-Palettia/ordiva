@@ -41,7 +41,7 @@ import { Icon, Tool, Context, Cost, ChipWorks, cardName, useUI } from './ui'
 import { translator, type Lang } from './i18n'
 import {
   available,
-  link,
+  buildLink,
   shipping,
   distance,
   movable,
@@ -528,9 +528,9 @@ function App() {
     world = g
   const orderer = order ? g.units[order.id] : undefined
   const placementRoom = (hover && g.rooms[roomOf(hover, g.size)]) || room
-  const buildLink = hover && link(g, d.rules, hover, placementRoom.id)
+  const payer = build && hover && buildLink(g, d.rules, build.kind, hover)
   const quote = build && data.rules.plans[build.kind]
-  const fee = quote && buildLink ? shipping(d.rules, buildLink.hops, quote, !!build?.card) : 0
+  const fee = quote && payer ? shipping(d.rules, payer.hops, quote, !!build?.card) : 0
   const hasInspector = !!cell && !build && !orderer && !group
   async function selectCell(p: Point, add = false) {
     if (popover) {
@@ -869,9 +869,11 @@ function App() {
               <Tool className="circle" icon={X} label={t('cancel')} onClick={cancel} />
             </div>
             <p>
-              {d.rules.producers[build.kind] === 'core'
-                ? t('buildSight')
-                : t('buildNear', d.rules.deployReach, t(d.rules.producers[build.kind]))}
+              {build.kind === 'beacon' && g.mode !== 'tutorial'
+                ? t('beaconBuild') + (payer ? ' · ' + t('buildFrom', roomName(g.rooms[payer.home])) : '')
+                : d.rules.producers[build.kind] === 'core'
+                  ? t('buildSight')
+                  : t('buildNear', d.rules.deployReach, t(d.rules.producers[build.kind]))}
               {build.card === null && d.rules.operations[build.kind] ? ' · ' + t('static') : ''}
               {build.card && placementRoom.core && !placementRoom.enemy && g.mode !== 'tutorial' && (
                 <span className={placementRoom.chips < d.rules.chipFee ? 'danger' : ''}>

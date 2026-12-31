@@ -106,7 +106,6 @@ export function Worlds({
   const [confirmed, confirm] = useState(false)
   const battle = mode === 'rival' || mode === 'duel'
   const referenceSeed = battle ? 5 : 3
-  const isolated = Math.floor(size / 2) > d.rules.signal
   return (
     <Modal title={t('worlds')} icon={PanelLeft}>
       {chosen === undefined ? (
@@ -259,13 +258,9 @@ export function Worlds({
                   </select>
                 </label>
               )}
-              {mode !== 'tutorial' && (isolated || seed !== referenceSeed) && (
+              {mode !== 'tutorial' && (size !== d.rules.size || seed !== referenceSeed) && (
                 <div className="stack tight subpanel">
-                  <small role="status" className={isolated ? 'danger' : undefined}>
-                    {isolated
-                      ? t(mode === 'peaceful' ? 'isolatedBuild' : 'isolatedGoal', d.rules.signal)
-                      : t(battle ? 'islandRoutes' : 'outpostRoutes', d.rules.signal)}
-                  </small>
+                  <small role="status">{t('islandRoutes', d.rules.signal)}</small>
                   <button
                     type="button"
                     className="soft"

@@ -175,10 +175,14 @@ export function shipping(rules: Rules, hops: number, cost: Record<string, number
   const value = Object.entries(rules.rates).reduce((sum, [k, v]) => sum + v * (cost[k] || 0), 0)
   return Math.ceil(((value + (card ? rules.chipFee * rules.rates.chips : 0)) * hops) / rules.lossDivisor)
 }
-export function coverage(g: World, rules: Rules, kind: Kind, p: Point, own: Unit[], seen: boolean) {
+export function buildLink(g: World, rules: Rules, kind: Kind, p: Point) {
   const r = g.rooms[roomOf(p, g.size)]
-  if (!r?.core || r.enemy) return
-  const node = link(g, rules, p, r.id)
+  if (!r) return
+  if (r.core && !r.enemy) return link(g, rules, p, r.id)
+  if (kind === 'beacon') return link(g, rules, p)
+}
+export function coverage(g: World, rules: Rules, kind: Kind, p: Point, own: Unit[], seen: boolean) {
+  const node = buildLink(g, rules, kind, p)
   if (!node) return
   if (
     g.mode !== 'tutorial' &&
@@ -193,7 +197,7 @@ export function coverage(g: World, rules: Rules, kind: Kind, p: Point, own: Unit
         u.kind === source &&
         u.online &&
         !u.job &&
-        u.home === r.id &&
+        u.home === node.home &&
         distance(p, u) <= rules.deployReach &&
         !own.some((v) => v.job?.producer === u.id)
     )

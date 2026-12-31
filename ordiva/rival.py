@@ -188,10 +188,9 @@ def best_claim(sim, bases, live):
             pressure = sum(n["kind"] in ("tower", "guard") for n in notes)
             for base in bases:
                 gap = distance_to_room(sim, base, pos(site))
-                if gap > RANGE:
-                    continue
-                # Once the whole reachable strip is surveyed we can reject a
-                # site with no usable transmitter cell, never unseen terrain.
+                # Prefer flags reachable from our island. A longer route needs
+                # extra paid relays but is no longer excluded by a room edge.
+                offshore = gap > RANGE
                 if gap == RANGE and pos(site) not in sim.net.cover:
                     x = max(base["cx"] - sim.size // 2, min(site["x"], base["cx"] + sim.size // 2))
                     y = max(base["cy"] - sim.size // 2, min(site["y"], base["cy"] + sim.size // 2))
@@ -200,7 +199,11 @@ def best_claim(sim, bases, live):
                         and (x, y) in sim.fixed
                         and not (sim.at.get((x, y), {}).get("kind") == "beacon")
                     ):
-                        continue
+                        offshore = True
+                # On compact maps reserve offshore chains for a stranded start.
+                # Once a cheap foothold exists, keep funding the local supply plan.
+                if offshore and len(bases) > 1 and sim.size // 2 <= RANGE:
+                    continue
                 priority = dist(pos(base), pos(site)) + (0 if rid == "0,0" else 7)
                 if level != "easy":
                     priority += pressure * (20 if level == "hard" else 9)
@@ -211,18 +214,20 @@ def best_claim(sim, bases, live):
                     priority += 35 if elapsed > 180 + 2 * sim.size else -5
                 if pos(site) in sim.net.cover:
                     priority -= 3
-                options.append((priority, rid, base["id"]))
+                options.append(
+                    (offshore and pos(site) not in sim.net.cover, priority, rid, base["id"])
+                )
     if not options:
         plan["goal"] = None
         return None, None
-    _, rid, origin = min(options)
+    _, _, rid, origin = min(options)
     if plan["goal"] != rid:
         plan.update(goal=rid, since=sim.g["tick"])
     return sim.room(origin), sim.g["rooms"][rid]
 
 
 def relay(sim, room, goal, live, reach=0):
-    """One paid hop along a visible, controlled route, away from the main road."""
+    """One paid hop along a visible route, away from roads and settlement flags."""
     home = room["id"]
     present = [
         u
@@ -236,17 +241,27 @@ def relay(sim, room, goal, live, reach=0):
         return False
     choices = []
     for p in live:
-        if (home, p) not in sim.net.local or sim.rid(p) != home or p in sim.blocks:
+        if (home, p) not in sim.net.local or p in sim.blocks:
+            continue
+        site = sim.g["rooms"][sim.rid(p)]
+        if p == pos(site):
+            continue
+        offshore = site["id"] != home
+        if offshore and (
+            (reach and sim.size // 2 <= RANGE)
+            or sim.net.channel(p)["home"] != home
+            or (site["core"] and sim.units[site["core"]]["side"] == sim.side)
+        ):
             continue
         d = dist(p, goal)
         if d >= closest:
             continue
-        road = p[0] == room["cx"] or p[1] == room["cy"]
+        road = p[0] == site["cx"] or p[1] == site["cy"]
         if road and (reach or d > RANGE or distance_to_room(sim, room, goal) < RANGE):
             continue
         # Avoid unnecessary hops but prefer a useful position off the road.
-        choices.append((max(d - RANGE - reach, 0), road, d, p))
-    for _, _, _, (x, y) in sorted(choices):
+        choices.append((max(d - RANGE - reach, 0), offshore, road, d, p))
+    for _, _, _, _, (x, y) in sorted(choices):
         if not reach and dist((x, y), goal) <= RANGE:
             # A transmitter occupies its own cell. Keep a lane into the
             # colony rather than plugging a one-cell crossing.
@@ -608,7 +623,7 @@ def govern(sim, room, own, enemies, bases, live, site):
                 dist(pos(e), pos(site)) <= 5 and e["kind"] in ("guard", "tower") for e in enemies
             )
             settle(sim, room, site, ships, danger)
-    # Forward bases develop their own assault links. Never build in neutral territory.
+    # Forward bases develop their own assault links.
     if not reachable(sim, enemy) and not site:
         relay(sim, room, pos(enemy), live, BLUEPRINTS["guard"]["range"])
     defended = sum(e["kind"] in ("tower", "guard") for e in sim.team["strategy"]["reports"])

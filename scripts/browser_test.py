@@ -239,9 +239,9 @@ def run(url, out, full, headless, *, desktop=None):
             expect(loc('select[aria-label="Room size"]')).to_have_count(0)
             loc(".choice").filter(has_text="Frontier").click()
             loc("dialog input[type=number]").fill("41")
-            expect(loc("dialog")).to_contain_text("no neighboring flag is in range")
+            expect(loc("dialog")).to_contain_text("Chain beacons across borders")
             expect(loc("dialog input[type=number]")).to_have_value("41")
-            click("Use 15×15 · seed 3 for a crossing")
+            click("Use compact map · 15×15 · seed 3")
             expect(loc("dialog input[type=number]")).to_have_value("3")
             loc(".choice").filter(has_text="Free build").click()
             size = loc('select[aria-label="Room size"]')
@@ -252,8 +252,8 @@ def run(url, out, full, headless, *, desktop=None):
                 "127",
             ]
             size.select_option("31")
-            expect(loc("dialog")).to_contain_text("cannot settle another island")
-            click("Use 15×15 · seed 3 for a crossing")
+            expect(loc("dialog")).to_contain_text("higher relay fees")
+            click("Use compact map · 15×15 · seed 3")
             expect(size).to_have_value("15")
             expect(loc("dialog input[type=number]")).to_have_value("3")
             size.select_option("127")

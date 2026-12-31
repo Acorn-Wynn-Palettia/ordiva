@@ -306,23 +306,16 @@ const words: Record<string, [string, string]> = {
   unbound: ['No card bound', '未绑定卡片'],
   selectFirst: ['Select a friendly unit first.', '请先选中己方实体。'],
   roomSize: ['Room size', '房间尺寸'],
-  isolatedGoal: [
-    'Relays reach {0} tiles. On this size they cannot reach a neighboring flag, so the victory objective is out of reach. You can still play on your starting island.',
-    '中继半径固定为 {0} 格。此尺寸下信号无法接到邻岛旗标，无法达成胜利目标，仍可在主岛经营。',
-  ],
-  isolatedBuild: [
-    'Relays reach {0} tiles. On this size you can build on your home island, but cannot settle another island.',
-    '中继半径固定为 {0} 格。此尺寸下可以经营主岛，无法殖民邻岛。',
-  ],
-  outpostRoutes: [
-    'Relays reach {0} tiles. On some seeds no neighboring flag is in range, even with a beacon at the edge.',
-    '每跳固定 {0} 格。部分种子即使在岛边建信标，也接不到任何邻岛旗标。',
-  ],
   islandRoutes: [
-    'Each relay reaches {0} tiles. On some maps only one side can get close enough to attack the enemy capital. Try seed 5 for routes both ways.',
-    '每跳固定 {0} 格。部分地图仅有一方能进入攻击敌方主基地的射程。想让双方都能进攻，可选种子 5。',
+    'Relays reach {0} tiles. Chain beacons across borders to extend your network. Larger rooms need more hops and higher relay fees.',
+    '信标每跳覆盖 {0} 格，可以跨岛接力。房间越大，通常需要的信标越多，传输费用也越高。',
   ],
-  connectedMap: ['Use {0}×{0} · seed {1} for a crossing', '改用可跨岛地图 · {0}×{0} · 种子 {1}'],
+  connectedMap: ['Use compact map · {0}×{0} · seed {1}', '改用紧凑地图 · {0}×{0} · 种子 {1}'],
+  beaconBuild: [
+    'Any visible, linked island. Leave flags clear for colonies. Beacons do not claim land.',
+    '可在外岛可见且联网的空地建造。信标不占领房间，请留出旗位供殖民。',
+  ],
+  buildFrom: ['Paid by {0}', '出资基地 {0}'],
   badSize: [
     'Choose a supported size. First light uses 15×15.',
     '请选择支持的房间尺寸，晨光岛固定为 15×15。',
