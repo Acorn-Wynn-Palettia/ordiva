@@ -4,6 +4,7 @@ import {
   useEffect,
   useRef,
   type ButtonHTMLAttributes,
+  type PointerEvent,
   type ReactNode,
 } from 'react'
 import { X, type LucideIcon } from 'lucide-react'
@@ -158,10 +159,24 @@ export function Modal({
 }) {
   const { close, t, toast } = useUI()
   const ref = useRef<HTMLDialogElement>(null)
+  // A selection drag can generate a click targeted at the dialog itself.
+  const press = useRef<{ id: number; x: number; y: number } | null>(null)
+  function backdrop(e: PointerEvent<HTMLDialogElement>) {
+    if (e.target !== e.currentTarget) return false
+    const r = e.currentTarget.getBoundingClientRect()
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
+  }
+  function clearPress() {
+    press.current = null
+  }
   useEffect(() => {
     const el = ref.current!
     el.showModal()
-    return () => el.close()
+    window.addEventListener('blur', clearPress)
+    return () => {
+      window.removeEventListener('blur', clearPress)
+      el.close()
+    }
   }, [])
   return (
     <dialog
@@ -172,12 +187,27 @@ export function Modal({
         e.preventDefault()
         close()
       }}
-      onClick={(e) => {
-        if (e.target === ref.current) {
-          const r = ref.current.getBoundingClientRect()
-          if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
-            close()
-        }
+      onPointerDownCapture={(e) => {
+        press.current =
+          e.isPrimary && e.button === 0 && backdrop(e)
+            ? { id: e.pointerId, x: e.clientX, y: e.clientY }
+            : null
+      }}
+      onPointerCancelCapture={clearPress}
+      onPointerMoveCapture={(e) => {
+        const start = press.current
+        if (start && Math.hypot(start.x - e.clientX, start.y - e.clientY) > 6) clearPress()
+      }}
+      onPointerUpCapture={(e) => {
+        const start = press.current
+        clearPress()
+        if (
+          start?.id === e.pointerId &&
+          e.button === 0 &&
+          backdrop(e) &&
+          Math.hypot(start.x - e.clientX, start.y - e.clientY) <= 6
+        )
+          close()
       }}
     >
       <header className="panelTitle">

@@ -15,6 +15,58 @@ from feedback_test import coop, exercise
 from playwright.sync_api import expect, sync_playwright
 
 
+def modal_drag(p):
+    """Release outside a field must keep the editor, draft and selection alive."""
+
+    def click(name):
+        p.get_by_role("button", name=name, exact=True).click()
+
+    panel = p.locator("dialog")
+    click("Materials lab")
+    field = panel.locator("input").first
+    field.fill("Solar quartz")
+    field.select_text()
+    p.keyboard.press("ArrowLeft")
+    box = field.bounding_box()
+    p.mouse.move(box["x"] + 13, box["y"] + 12)
+    p.mouse.down()
+    p.mouse.move(1410, 445, steps=6)
+    p.mouse.up()
+    expect(panel).to_be_visible()
+    expect(field).to_have_value("Solar quartz")
+    for event in ("pointercancel", "blur"):
+        p.mouse.move(18, 405)
+        p.mouse.down()
+        if event == "blur":
+            p.evaluate("window.dispatchEvent(new Event('blur'))")
+        else:
+            panel.dispatch_event(event, {"pointerId": 1})
+        p.mouse.up()
+        expect(panel).to_be_visible()
+    p.mouse.click(23, 410)
+    expect(panel).not_to_be_visible()
+    click("Decision cards")
+    click("Model workshop")
+    draft = panel.locator("textarea:not([readonly])").first
+    draft.fill("unfinished card")
+    draft.scroll_into_view_if_needed()
+    box = draft.bounding_box()
+    p.mouse.move(box["x"] + 20, box["y"] + 13)
+    p.mouse.down()
+    p.mouse.move(1430, 800, steps=8)
+    p.mouse.up()
+    expect(draft).to_have_value("unfinished card")
+    p.keyboard.press("Escape")
+    expect(panel).not_to_be_visible()
+    click("Materials lab")
+    p.keyboard.press("Escape")
+    expect(panel).not_to_be_visible()
+    click("Materials lab")
+    panel.get_by_role("button", name="Close", exact=True).click()
+    expect(panel).not_to_be_visible()
+    print("PASS input drag, cancelled press, blur, backdrop, Escape and close", flush=True)
+
+
 def run(url, out, full, headless, *, desktop=None):
     out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pl:
@@ -91,6 +143,7 @@ def run(url, out, full, headless, *, desktop=None):
             print(f"{msg}   {loc('.time').inner_text()}   credits={credits()}", flush=True)
 
         shot("first-light")
+        modal_drag(p)
         click("Advance one tick")
         expect(loc(".time")).to_have_text("Tick 1")
         speed()
