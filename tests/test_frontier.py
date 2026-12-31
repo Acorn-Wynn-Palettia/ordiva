@@ -87,6 +87,66 @@ class FrontierGuide(unittest.TestCase):
         self.assertEqual(saved["lesson"], len(FRONTIER_LESSONS))
         self.assertEqual(saved["state"], "playing")
 
+    def test_paid_campaign_still_needs_a_home_beacon_after_both_cards_work(self):
+        """Use the same seed and prices as the browser guide, with credits for outpost defense."""
+        s, g = self.s, self.g
+
+        def until(tick):
+            s.advance(tick - g["tick"])
+
+        def build(kind, x, y, card=None):
+            return s.run(dict(op="build", kind=kind, x=x, y=y, card=card))
+
+        build("worker", -1, 0, "miner")
+        build("worker", -1, 2, "logger")
+        until(18)
+        build("tower", 0, 1, "sentry")
+        build("forge", -3, 2, "foundry")
+        until(36)
+        s.run(dict(op="chips", room="0,0"))
+        until(68)
+        beacon = build("beacon", 7, 1)
+        ship = build("colonist", 1, 0)
+        until(77)
+        s.run(dict(op="loadCargo", room="0,0", id=ship, preset="half"))
+        s.run(dict(op="order", action="move", id=ship, x=15, y=1))
+        until(98)
+        s.run(dict(op="expand", room="1,0", id=ship))
+        until(107)
+        outpost = s.room("1,0")
+        build("tower", 15, 0, "sentry")
+        until(126)
+        barracks = build("barracks", 1, -1)
+        carrier = build("freighter", -2, 1)
+        until(133)
+        s.run(dict(op="load", id=barracks, port=0, card="muster"))
+        until(140)
+        plan = dict(source="0,0", destination="1,0", resource="credit", amount=60, reserve=120)
+        row = dict(when="always", n=0, do="haul", route=plan)
+        key = s.run(dict(op="register", card=dict(name="Supply", target="freighter", rules=[row])))
+        s.run(dict(op="load", id=carrier, port=0, card=key))
+        before = outpost["credit"]
+        until(166)
+        self.assertGreater(outpost["credit"], before)
+        self.assertEqual(g["lesson"], len(FRONTIER_LESSONS))
+        self.assertTrue(all(g["automation"].values()))
+        s.run(dict(op="chips", room="0,0"))
+        until(190)
+        build("tower", 5, -1, "sentry")
+
+        # Explicitly cut the link. Even after the last enemy falls, a replacement
+        # must be paid for and actually finished to satisfy the campaign.
+        until(240)
+        s.run(dict(op="scrap", id=beacon))
+        until(700)
+        self.assertEqual((g["wave"], g["stats"]["kills"], outpost["core"]), (4, 14, ship))
+        self.assertEqual(g["state"], "playing")
+        build("beacon", 7, 1)
+        s.advance(TIMES["beacon"] - 1)
+        self.assertEqual(g["state"], "playing")
+        s.advance(1)
+        self.assertEqual(g["state"], "won")
+
     def test_v4_preserves_jobs_economy_and_legacy_cursors(self):
         for mode in ("tutorial", "frontier", "peaceful", "rival", "duel"):
             with self.subTest(mode=mode):

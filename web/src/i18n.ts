@@ -404,6 +404,7 @@ const words: Record<string, [string, string]> = {
   room: ['Room {0}', '房间 {0}'],
   site: ['Survey site', '勘测点'],
   baseCount: ['Bases', '基地数'],
+  homeBeacon: ['Home beacon', '主岛信标'],
   fog: ['Unexplored', '尚未探索'],
   mapHelp: [
     'Zoom out and drag to view nearby islands. Use arrows to switch rooms or send a selected unit to a flag.',

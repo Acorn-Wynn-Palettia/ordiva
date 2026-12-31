@@ -58,6 +58,7 @@ def play(p, out):
         guide(n)
         click("Skip")
     expect(loc(".mission h2")).to_have_text("Frontier")
+    expect(loc(".mission")).to_contain_text("Home beacon 0 / 1")
     expect(loc(".warning")).to_contain_text("155")
     expect(loc("[data-item=credit] b")).to_have_text("395")
     world(2)
@@ -158,6 +159,7 @@ def play(p, out):
     expect(loc(".inspector h2")).to_have_text("Beacon")
     expect(loc(".inspector")).to_contain_text("Linked to B2")
     expect(loc(".mission")).to_contain_text("Bases 2 / 2")
+    expect(loc(".mission")).to_contain_text("Home beacon 1 / 1")
     shot("remote-relay")
     print("PASS beacon across border in A2, B2 pays, still two bases", flush=True)
 

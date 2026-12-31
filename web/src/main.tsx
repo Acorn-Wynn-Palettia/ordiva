@@ -1117,6 +1117,11 @@ function Mission({
   const a = g.lesson
   const tutorial = g.mode === 'tutorial'
   const frontier = g.mode === 'frontier'
+  const homeBeacon =
+    frontier &&
+    Object.values(g.units).some(
+      (u) => u.side === 'me' && u.kind === 'beacon' && !u.job && roomOf(u, g.size) === '0,0'
+    )
   const steps = frontier ? rules.frontierLessons : tutorial ? rules.lessons : []
   const guided = a < steps.length && g.state === 'playing'
   const lesson = steps[a] || 'finished'
@@ -1200,8 +1205,8 @@ function Mission({
           )}
           {frontier && !end && (
             <small>
-              {t('baseCount')} {Object.values(g.rooms).filter((v) => v.core).length} / 2
-              {guided && ' · ' + wave}
+              {t('baseCount')} {Object.values(g.rooms).filter((v) => v.core).length} / 2{' · '}
+              {guided ? wave : t('homeBeacon') + (homeBeacon ? ' 1 / 1' : ' 0 / 1')}
             </small>
           )}
           <div className="row questActions">
