@@ -43,7 +43,7 @@ python launcher.py
 
 ## 开发入口
 
-- [交付报告归档](docs/reports/) · [动态视图、联机与阵营对抗](docs/reports/2026-12-30-islands-and-conflict.md) · [跨岛建设、生产与协作](docs/reports/Ordiva-2026-12-30-d838c25.md)
+- [交付报告归档](docs/reports/) · [Beta 1 与四项玩法复审](docs/reports/2026-12-31-beta-and-colonies.md) · [动态视图、联机与阵营对抗](docs/reports/2026-12-30-islands-and-conflict.md) · [跨岛建设、生产与协作](docs/reports/Ordiva-2026-12-30-d838c25.md)
 - [项目任务书](docs/specification.md) · [Agent 工作规范](AGENTS.md)
 - [更新记录](CHANGELOG.md) · [待办和验收缺口](TODO.md)
 - [GitHub Actions](.github/workflows/ci.yml) · [许可证](LICENSE)
