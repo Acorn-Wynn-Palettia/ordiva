@@ -12,13 +12,24 @@ def button(page, name):
     return page.get_by_role("button", name=name, exact=True)
 
 
-def new(page, name, slot):
+def new(page, name, slot, seed=3, difficulty=None):
     button(page, "Worlds & saves").click()
     row = page.locator(".saveRow").nth(slot)
     expect(row).to_contain_text("Empty")
     row.get_by_role("button", name="New world").click()
     page.locator(".choice").filter(has_text=name).click()
-    page.locator("dialog input[type=number]").fill("3")
+    level = page.locator('select[aria-label="AI difficulty"]')
+    if difficulty:
+        expect(level).to_have_value("normal")
+        assert level.locator("option").evaluate_all("os=>os.map(o=>o.value)") == [
+            "easy",
+            "normal",
+            "hard",
+        ]
+        level.select_option(difficulty)
+    else:
+        expect(level).to_have_count(0)
+    page.locator("dialog input[type=number]").fill(str(seed))
     button(page, "Start a new world").click()
     expect(page.locator("dialog")).not_to_be_visible(timeout=15000)
     expect(page.locator(".mission h2")).to_have_text(name)
@@ -91,20 +102,22 @@ def camera(page):
 
 
 def rival(page):
-    new(page, "Rival colony", 2)
+    new(page, "Rival colony", 2, seed=5, difficulty="easy")
     expect(page.locator(".mapBtn")).to_have_text("A2")
     page.locator(".mapBtn").click()
     expect(page.locator(".region.hostile")).to_contain_text("C2")
     expect(page.locator(".mapRoster .choice")).to_have_count(1)
     button(page, "Close").click()
     button(page, "Settings").click()
+    expect(page.locator("dialog")).to_contain_text("Easy")
     button(page, "中文").click()
+    expect(page.locator("dialog")).to_contain_text("简单")
     button(page, "关闭").click()
     expect(page.locator(".mission")).to_contain_text("摧毁 C2")
     for _ in range(3):
         button(page, "游戏速度").click()
     button(page, "运行").click()
-    expect(page.locator(".outcome h2")).to_have_text("基地失守", timeout=100000)
+    expect(page.locator(".outcome h2")).to_have_text("基地失守", timeout=180000)
     expect(page.locator(".outcome")).to_contain_text("对方获胜")
     page.reload()
     expect(page.locator(".outcome h2")).to_have_text("基地失守", timeout=60000)
@@ -116,7 +129,7 @@ def rival(page):
 
 
 def duel(host, browser, errors):
-    new(host, "Player duel", 3)
+    new(host, "Player duel", 3, seed=5)
     expect(host.locator(".step")).to_be_disabled()
     button(host, "Invite opponent").click()
     button(host, "Internet").click()
@@ -145,25 +158,67 @@ def duel(host, browser, errors):
     expect(guest.locator(".tabs")).not_to_contain_text("Model workshop")
     button(guest, "Close").click()
 
-    def build(kind, card, x, y):
+    def build(kind, x, y, card=None):
         guest.locator(f'[data-tool="{kind}"]').click()
-        guest.locator(".placement select").select_option(card)
-        tile(guest, x - 15, y)
+        expect(guest.locator(".placement")).to_be_visible()
+        if card:
+            guest.locator(".placement select").select_option(card)
+        tile(guest, x, y)
         expect(guest.locator(".placement")).not_to_be_visible()
 
-    build("worker", "logger", 13, 0)
+    # Both clients can run at very different frame rates. Step to the same
+    # tick on every runner so a roaming worker cannot occupy the build site.
+    tick = 0
+
+    def until(goal):
+        nonlocal tick
+        while tick < goal:
+            tick += 1
+            host.keyboard.press("Period")
+            host.wait_for_function(
+                "n => document.querySelector('.time b').textContent==='Tick '+n", arg=tick
+            )
+        expect(guest.locator(".time")).to_have_text(f"Tick {tick}")
+
+    build("worker", -2, 0, "logger")
     expect(guest.locator("[data-item=credit] b")).to_have_text("327")
     expect(host.locator("[data-item=credit] b")).to_have_text("395")
-    for tick in range(1, 13):
-        button(host, "Advance one tick").click()
-        expect(host.locator(".time")).to_have_text(f"Tick {tick}")
-    expect(guest.locator(".time")).to_have_text("Tick 12")
-    expect(guest.locator("[data-item=wood] b")).to_have_text("8")
-    for x, y in ((13, 1), (14, 0), (15, 0)):
-        build("guard", "patrol", x, y)
-    expect(guest.locator("[data-item=chip] b")).to_have_text("6")
-    for x, y in ((13, 1), (14, 0), (15, 0)):
-        tile(guest, x - 15, y)
+    build("worker", -1, -1, "miner")
+    until(16)
+    build("forge", 1, 1, "foundry")
+    until(66)
+    build("beacon", -7, 1)
+    build("barracks", -2, 1)
+    build("colonist", -4, 0)
+    until(102)
+    tile(guest, -4, 0)
+    expect(guest.locator(".inspector h2")).to_have_text("Colonizer")
+    for preset, amount in (("metal", "64"), ("funds", "208")):
+        guest.locator(".inspector select").select_option(preset)
+        button(guest, "Load cargo").click()
+        expect(guest.locator(".inspector")).to_contain_text(amount)
+    guest.locator(".mapBtn").click()
+    guest.locator(".mapRoster select").select_option("0,0")
+    button(guest, "Move to flag").click()
+    expect(guest.locator(".mapBtn")).to_have_text("B2")
+    until(127)
+    guest.locator(".inspector button").filter(has_text="Settle island").click()
+    expect(guest.locator(".inspector progress").first).to_be_visible()
+    until(139)
+    expect(guest.locator("[data-item=chip] b")).to_have_text("0")
+    expect(guest.locator("[data-item=credit] b")).to_have_text("163")
+    guest.keyboard.press("Escape")
+    build("beacon", -6, -1)
+    guest.keyboard.press("ArrowRight")
+    expect(guest.locator(".mapBtn")).to_have_text("C2")
+    until(160)
+    build("guard", -4, 1, "patrol")
+    until(168)
+    build("guard", -3, 0, "patrol")
+    until(176)
+    expect(guest.locator("[data-item=chip] b")).to_have_text("4")
+    for x in (-4, -3):
+        tile(guest, x, 0)
         expect(guest.locator(".inspector h2")).to_have_text("Ranger")
         guest.locator(".mapBtn").click()
         button(guest, "Assault A2").click()

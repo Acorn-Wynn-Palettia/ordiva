@@ -197,7 +197,7 @@ class CoopTest(unittest.TestCase):
         self.assertEqual((done["chips"], done["chipTicks"]), (14, 0))
 
     def test_lan_duel_separate_authority_and_real_victory(self):
-        self.post("new", mode="duel", slot=2, seed=3, rev=2)
+        self.post("new", mode="duel", slot=2, seed=5, rev=2)
         self.assertEqual(self.post("tick", rev=3, expected=400)["error"], "awaitGuest")
         self.start(duel=True)
         host = self.post("read")
@@ -228,15 +228,45 @@ class CoopTest(unittest.TestCase):
         self.assertEqual(g["world"]["rooms"]["1,0"]["chips"], 12)
         self.assertEqual(self.post("read")["world"]["stats"]["spent"], 0)
         self.post("build", x=14, y=0, kind="worker", rev=3, guest=True, expected=409)
-        self.post("tick", rev=g["rev"], count=12)
-        g = self.post("read", guest=True)
+
+        def advance_to(tick):
+            nonlocal g
+            current = g["world"]["tick"]
+            while current < tick:
+                self.post("tick", rev=g["rev"], count=min(tick - current, 48))
+                g = self.post("read", guest=True)
+                current = g["world"]["tick"]
+
+        def play(op, **fields):
+            nonlocal g
+            g = self.post(op, guest=True, rev=g["rev"], **fields)
+            return g["result"]
+
+        play("build", x=14, y=-1, kind="worker", card="miner")
+        advance_to(16)
         self.assertGreaterEqual(g["world"]["rooms"]["1,0"]["wood"], 6)
-        for x, y in [(13, 1), (14, 0), (15, 0)]:
-            g = self.post("build", kind="guard", x=x, y=y, card="patrol", rev=g["rev"], guest=True)
-            g = self.post(
-                "order", action="assault", id=g["result"], x=-14, y=-1, rev=g["rev"], guest=True
-            )
-        host = self.post("tick", rev=g["rev"], count=32)
+        play("build", x=16, y=1, kind="forge", card="foundry")
+        advance_to(66)
+        play("build", x=8, y=1, kind="beacon")
+        play("build", x=13, y=1, kind="barracks")
+        ship = play("build", x=11, y=0, kind="colonist")
+        advance_to(102)
+        for preset in ("metal", "funds"):
+            play("loadCargo", id=ship, room="1,0", preset=preset)
+        play("order", action="move", id=ship, x=0, y=1)
+        advance_to(127)
+        play("expand", id=ship, room="0,0")
+        advance_to(139)
+        self.assertEqual(g["world"]["rooms"]["0,0"]["chips"], 0)
+        play("build", x=-6, y=-1, kind="beacon")
+        advance_to(160)
+        one = play("build", kind="guard", x=11, y=1, card="patrol")
+        advance_to(168)
+        two = play("build", kind="guard", x=12, y=0, card="patrol")
+        advance_to(176)
+        for uid in (one, two):
+            play("order", action="assault", id=uid, x=-14, y=0)
+        host = self.post("tick", rev=g["rev"], count=24)
         enemies = [u for u in host["world"]["units"].values() if u["side"] == "enemy"]
         self.assertTrue(enemies)
         for u in enemies:

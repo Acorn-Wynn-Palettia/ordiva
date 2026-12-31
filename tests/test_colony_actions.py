@@ -1,12 +1,13 @@
 """Decision making, combat cards, and two kinds of wild raid."""
 
 import unittest
+from copy import deepcopy
 
 from ordiva.backup import export_save, restore_save
 from ordiva.cards import Invalid
 from ordiva.game import Game
 from ordiva.session import initial
-from ordiva.world import BLUEPRINTS, dist, fresh, pos
+from ordiva.world import dist, fresh, neighbors, pos
 
 
 class ExpeditionTest(unittest.TestCase):
@@ -24,13 +25,16 @@ class ExpeditionTest(unittest.TestCase):
                 s = Game(g)
                 s.observe()
                 base = g["rooms"]["-1,0"]
-                base["wood"] = 2
+                base["wood"] = 6
+                s.run(dict(op="build", kind="barracks", x=-15, y=-1))
+                s.advance(6)
                 if card in ("wait", "local1"):
                     plan = dict(
                         name=card, target="guard", rules=[dict(when="always", n=0, do=card)]
                     )
                     card = s.run(dict(op="register", card=plan))
                 uid = s.run(dict(op="build", kind="guard", x=-13, y=-1, card=card))
+                s.advance(5)
                 if not active and card:
                     s.run(dict(op="mode", id=uid, mode="static"))
                 stock = 12 if card else 14
@@ -38,7 +42,7 @@ class ExpeditionTest(unittest.TestCase):
                 enemy = s.other.add("guard", (-12, 0), "1,0")
                 friendly = s.add("wall", (-13, 0), "-1,0")
                 guard = s.units[uid]
-                s.run(dict(op="order", id=uid, action="assault", x=14, y=1))
+                s.run(dict(op="order", id=uid, action="assault", x=-6, y=-1))
                 s.advance(1)
                 self.assertEqual(enemy["hp"], 63 if escort else 75)
                 self.assertEqual(guard["fuel"], 46 if escort else 47)
@@ -64,18 +68,18 @@ class ExpeditionTest(unittest.TestCase):
                 )
                 self.assertEqual(worker["order"]["action"], "fell")
                 self.assertEqual(r["chips"], 0)
-                sim.advance(175)
+                sim.advance(350)
                 self.assertEqual(worker["cards"][0], "balance")
                 self.assertGreater(g["opponent"]["stats"]["income"], 0)
                 self.assertGreater(g["opponent"]["stats"]["timber"], 0)
                 self.assertGreaterEqual(g["opponent"]["stats"]["forged"], 2)
-                self.assertIsNotNone(g["rooms"]["0,0"]["core"])
+                self.assertIsNotNone(g["rooms"]["1,-1"]["core"])
 
     def test_colony_registers_and_runs_production_card_then_retools_its_logger(self):
         g = fresh("rival", 3)
         sim = Game(g)
         sim.observe()
-        sim.advance(21)
+        sim.advance(36)
         logger = next(u for u in sim.units.values() if u["cards"][0] == "logger")
         forge = next(u for u in sim.units.values() if u["kind"] == "forge")
         key = forge["cards"][0]
@@ -83,7 +87,7 @@ class ExpeditionTest(unittest.TestCase):
         self.assertIn(key, g["opponent"]["library"])
         self.assertEqual(forge["trace"], [(forge["id"], 0)])
         room = g["rooms"]["1,0"]
-        for _ in range(120):
+        for _ in range(220):
             old = room["chips"]
             due = room["chipTicks"] == 1
             sim.advance(1)
@@ -92,7 +96,7 @@ class ExpeditionTest(unittest.TestCase):
                 break
         else:
             self.fail("No switch from logging to flexible harvesting after expansion")
-        self.assertEqual(room["alloy"], 2)
+        self.assertGreaterEqual(g["opponent"]["stats"]["forged"], 8)
         self.assertTrue(room["autoChips"])
 
     def test_injured_guard_retreats_and_pays_for_repair(self):
@@ -101,100 +105,188 @@ class ExpeditionTest(unittest.TestCase):
         s.observe()
         s.advance(60)
         r = g["rooms"]["1,0"]
-        guard = s.other.add("guard", (4, 0), r["id"], "patrol")
+        guard = s.other.add("guard", (14, -10), r["id"], "patrol")
         guard["hp"] = 25
-        s.other.run(dict(op="order", id=guard["id"], action="assault", x=-14, y=-1))
+        s.other.run(dict(op="order", id=guard["id"], action="assault", x=14, y=-14))
         s.advance(1)
         self.assertEqual(guard["order"], {"action": "home"})
-        self.assertLess(dist(pos(guard), pos(r)), dist((4, 0), pos(r)))
+        # Step around the beacon before resuming the journey to the dock.
+        s.advance(5)
+        self.assertLess(dist(pos(guard), pos(r)), dist((14, -10), pos(r)))
         for _ in range(25):
             s.advance(1)
             if guard["hp"] > 25:
                 break
-        self.assertEqual(guard["hp"], 65)
-        self.assertTrue(any(f["type"] == "mend" and f["n"] == 40 for f in g["effects"]))
+        self.assertEqual(guard["hp"], 49)
+        self.assertTrue(any(f["type"] == "mend" and f["n"] == 24 for f in g["effects"]))
 
-    def test_three_sentries_prompt_paid_relay_and_reinforcements(self):
-        g = fresh("rival", 3)
+    def test_battery_changes_mobilization_and_reinforcements_use_a_paid_barracks(self):
+        g = fresh("rival", 5, difficulty="hard")
         s = Game(g)
         s.observe()
-        for tick, x, y, card in (
-            (0, -11, -1, "miner"),
-            (0, -12, -2, "logger"),
-            (6, -11, -1, "sentry"),
-            (7, -12, -2, "sentry"),
-            (28, -12, 0, "sentry"),
-        ):
-            s.advance(tick - g["tick"])
-            kind = "tower" if card == "sentry" else "worker"
-            s.run(dict(op="build", kind=kind, x=x, y=y, card=card))
+        s.advance(60)
         east = g["rooms"]["1,0"]
-        for _ in range(170):
+        guards = [u for u in s.units.values() if u["kind"] == "guard"]
+        self.assertTrue(guards)
+        self.assertGreaterEqual(g["opponent"]["stats"]["forged"], 3)
+        self.assertTrue(any(node["hops"] for node in s.other.net.nodes))
+        # Visible battery covers the expansion route. The commander must not
+        # issue free builds or treat a beacon as a barracks.
+        battery = []
+        for p in ((1, 0), (2, 0), (2, 1)):
+            battery.append(s.add("tower", p, "-1,0"))
+        previous = set(s.units)
+        trained = 0
+        seen = False
+        for _ in range(216):
             s.advance(1)
-            last = g["opponent"]["log"][0]
-            if last["code"] != "built" or last["tick"] != g["tick"]:
-                continue
-            if last["n"] == "beacon":
-                self.assertGreaterEqual(g["opponent"]["stats"]["forged"], 5)
-                self.assertEqual(east["alloy"], 0)
-            if last["n"] == "guard":
-                u = s.units[str(g["seq"])]
-                if u["home"] == "1,0" and dist(last["pos"], pos(east)) > 3:
-                    relay = next(v for v in s.units.values() if v["kind"] == "beacon")
-                    self.assertEqual(relay["home"], "1,0")
-                    self.assertLessEqual(dist(last["pos"], pos(relay)), 3)
-                    self.assertEqual(u["cards"][0], "patrol")
-                    self.assertEqual(u["order"]["action"], "assault")
-                    break
-        else:
-            self.fail("The colony never reinforced its assault from a beacon")
+            notes = g["opponent"]["strategy"]["reports"]
+            seen |= len([r for r in notes if r["kind"] == "tower"]) >= 2
+            for u in s.units.values():
+                if u["id"] in previous or u["kind"] != "guard":
+                    continue
+                trained += 1
+                job = u["job"]
+                self.assertIsNotNone(job)
+                factory = s.units[job["producer"]]
+                self.assertEqual(factory["kind"], "barracks")
+                self.assertIsNone(factory["job"])
+                self.assertLessEqual(dist(pos(u), pos(factory)), 3)
+                self.assertTrue(s.other.net.live(factory))
+                self.assertEqual(u["cards"][0], "patrol")
+            previous = set(s.units)
+        self.assertTrue(seen)
+        self.assertGreaterEqual(trained, 2)
+        self.assertGreater(g["opponent"]["stats"]["spent"], 2 * 98)
+        self.assertTrue(any(u["hp"] < 95 for u in battery))
+        self.assertLess(east["chips"], 14)
 
     def test_capital_sends_one_guard_to_a_threatened_outpost_and_holds_one_back(self):
-        for pressure in (False, True):
-            g = fresh("rival", 3)
-            sim = Game(g)
-            sim.observe()
-            sim.advance(72)
-            if pressure:
-                sim.add("guard", (-5, 0), "-1,0")
-            sim.advance(1)
-            orders = [
-                u["order"]
-                for u in sim.units.values()
-                if u["home"] == "1,0" and u["kind"] == "guard"
-            ]
-            self.assertEqual(len(orders), 2)
-            self.assertIn(None, orders)
-            dispatched = [order for order in orders if order]
-            self.assertEqual(dispatched, [dict(action="assault", x=-5, y=0)] if pressure else [])
+        g = fresh("rival", 3)
+        sim = Game(g)
+        sim.observe()
+        sim.advance(176)
+        outpost = g["rooms"]["1,-1"]
+        self.assertIsNotNone(outpost["core"])
+        guards = [
+            u
+            for u in sim.units.values()
+            if u["home"] == "1,0" and u["kind"] == "guard" and not u["job"]
+        ]
+        self.assertGreaterEqual(len(guards), 2)
+        intruder = sim.add("guard", (13, -14), "-1,0")
+        sim.advance(1)
+        orders = [u["order"] for u in guards]
+        self.assertIn(None, orders)
+        self.assertIn(dict(action="assault", x=intruder["x"], y=intruder["y"]), orders)
 
     def test_enemy_claim_does_not_redirect_scout_before_contact(self):
-        g = fresh("rival", 3)
+        # One pair of identical maps. An unseen, already settled B2 must not
+        # change resource allocation, commands or the private report list.
+        g = fresh("rival", 5, difficulty="hard")
         s = Game(g)
         s.observe()
         site = g["rooms"]["0,0"]
-        west = g["rooms"]["-1,0"]
-        west.update(wood=6, alloy=2)
-        guard = s.add("guard", pos(site), west["id"])
-        s.run(dict(op="expand", id=guard["id"], room=site["id"]))
-        s.advance(25)
-        scout = next(
-            u for u in s.units.values() if u["side"] == "opponent" and u["kind"] == "guard"
+        s.add("beacon", (-8, 1), "-1,0")
+        ship = s.add("colonist", (-1, 1), "-1,0")
+        ship["freight"] = dict(credit=128, wood=12, alloy=4, chips=4)
+        s.run(dict(op="expand", id=ship["id"], room=site["id"]))
+        other = Game(fresh("rival", 5, difficulty="hard"))
+        other.observe()
+        for sim in (s, other):
+            sim.advance(25)
+            self.assertEqual(sim.other.team["strategy"]["goal"], site["id"])
+            self.assertNotIn("0,1", sim.other.seen)
+        self.assertEqual(g["opponent"]["strategy"], other.other.team["strategy"])
+        self.assertEqual(g["opponent"]["stats"], other.other.team["stats"])
+        for _ in range(260):
+            s.advance(1)
+            if g["opponent"]["strategy"]["goal"] in ("1,-1", "1,1"):
+                break
+        self.assertIn("0,1", s.other.seen)
+        self.assertTrue(any(r["kind"] == "core" for r in g["opponent"]["strategy"]["reports"]))
+        self.assertIn(g["opponent"]["strategy"]["goal"], ("1,1", "1,-1"))
+
+    def test_hard_commander_delivers_and_returns_and_escalates_on_an_ambush(self):
+        g = fresh("rival", 3, difficulty="hard")
+        s = Game(g)
+        s.observe()
+        for _ in range(400):
+            s.advance(1)
+            carrier = next(
+                (u for u in s.units.values() if u["kind"] == "freighter" and u["freight"]), None
+            )
+            if carrier:
+                break
+        self.assertIsNotNone(carrier)
+        self.assertGreater(carrier["freight"]["credit"], 0)
+        self.assertGreater(carrier["freight"]["chips"], 0)
+        self.assertIsNone(carrier["job"])
+        # A destination lost while loading cancels departure, returning the
+        # shipment to the dock rather than stranding a loaded freighter.
+        recall = Game(deepcopy(g))
+        lost = recall.g["rooms"]["1,-1"]["core"]
+        recall.remove(recall.units[lost])
+        recall.advance(2)
+        self.assertFalse(recall.units[carrier["id"]]["freight"])
+        self.assertIsNone(recall.units[carrier["id"]]["order"])
+
+        # Replay the departure with an intruder next to the lane. The
+        # commander can withdraw the shipment but cannot unload it remotely.
+        alert = Game(deepcopy(g))
+        retreat = alert.units[carrier["id"]]
+        alert.advance(7)
+        p = next(p for p in neighbors(pos(retreat)) if p not in alert.blocks)
+        threat = alert.add("guard", p, "-1,0")
+        alert.advance(1)
+        self.assertEqual(retreat["freight"], carrier["freight"])
+        self.assertLessEqual(dist(pos(retreat["order"]), pos(g["rooms"]["1,0"])), 3)
+        self.assertTrue(
+            any(
+                u["kind"] == "guard"
+                and u["side"] == "opponent"
+                and u["order"] == dict(action="assault", x=threat["x"], y=threat["y"])
+                for u in alert.units.values()
+            )
         )
-        self.assertEqual(pos(scout["order"]), pos(site))
-        self.assertGreater(dist(pos(scout), pos(site)), BLUEPRINTS["guard"]["sight"])
-        empty = Game(fresh("rival", 3))
-        empty.observe()
-        empty.advance(25)
-        other_scout = next(u for u in empty.units.values() if u["kind"] == "guard")
-        self.assertEqual(scout["order"], other_scout["order"])
-        s.advance(50)
-        other = g["rooms"]["1,-1"]["core"]
-        self.assertEqual(s.units[other]["side"], "opponent")
-        self.assertEqual(s.units[site["core"]]["side"], "me")
-        s.advance(230)
-        self.assertEqual(g["state"], "lost")
-        self.assertIsNone(site["core"])  # Clear the outpost and advance to the capital.
+        for _ in range(36):
+            s.advance(1)
+            if not carrier["freight"]:
+                break
+        self.assertFalse(carrier["freight"])
+        self.assertLessEqual(dist(pos(carrier), pos(g["rooms"]["1,-1"])), 3)
+        for _ in range(36):
+            s.advance(1)
+            if dist(pos(carrier), pos(g["rooms"]["1,0"])) <= 3:
+                break
+        self.assertLessEqual(dist(pos(carrier), pos(g["rooms"]["1,0"])), 3)
+        self.assertFalse(carrier["freight"])
+
+    def test_hard_colony_crosses_a_narrow_lane_and_develops_both_flanks(self):
+        # Seed 0 has a one-cell passage on the southern approach. An escort
+        # must make room without being teleported out of the colonizer's path.
+        b = initial()
+        g = b["saves"]["0"] = fresh("rival", 0, difficulty="hard")
+        s = Game(g)
+        s.observe()
+        s.advance(225)
+        restored, _, _ = restore_save(export_save(b, "0"), {})
+        self.assertEqual(restored["opponent"]["strategy"], g["opponent"]["strategy"])
+        sim = Game(restored)
+        sim.advance(425)
+        for rid in ("1,1", "0,1", "1,-1", "0,-1"):
+            room = restored["rooms"][rid]
+            core = sim.units[room["core"]]
+            self.assertEqual(core["side"], "opponent")
+            self.assertTrue(
+                any(
+                    u["kind"] == "worker" and u["home"] == rid and not u["job"]
+                    for u in sim.units.values()
+                )
+            )
+            self.assertTrue(sim.other.net.live(core))
+        self.assertGreater(restored["opponent"]["stats"]["forged"], 10)
+        self.assertEqual(restored["rooms"]["-1,0"]["credit"], 395)
 
 
 class WildlifeTest(unittest.TestCase):

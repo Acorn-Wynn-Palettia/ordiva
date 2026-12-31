@@ -72,10 +72,14 @@ class ConflictTest(unittest.TestCase):
         for tick in (0, 1):
             g = fresh("duel", 3)
             west = Game(g)
+            # The east has already settled B2. The west reaches its crystal via the border.
+            west.add("beacon", (-8, -1), "-1,0")
+            outpost = g["rooms"]["0,0"]
+            outpost["core"] = west.other.add("core", pos(outpost), "0,0")["id"]
             point = (-3, -1)
             west.tiles[point]["stock"] = 59
             a = west.add("worker", (-3, 0), "-1,0")
-            b = west.other.add("worker", (-2, -1), "1,0")
+            b = west.other.add("worker", (-2, -1), "0,0")
             west.observe()
             for sim, u in [(west, a), (west.other, b)]:
                 sim.command(dict(op="order", id=u["id"], action="mine", x=-3, y=-1))
@@ -86,45 +90,54 @@ class ConflictTest(unittest.TestCase):
             self.assertEqual(a["fuel"] + b["fuel"], 94)
 
     def test_enemy_wall_tower_worker_and_outpost_fall_through_same_attack_rule(self):
-        g = self.g
-        guard = self.west.add("guard", (0, 0), "-1,0")
+        # Both factions have a legal line to this seed's neutral flag.
+        g = fresh("duel", 5)
+        west = Game(g)
+        east = west.other
+        west.add("beacon", (-8, 1), "-1,0")
+        east.add("beacon", (8, 1), "1,0")
+        guard = west.add("guard", (-1, 1), "-1,0")
 
         def fire(target):
-            self.west.command(dict(op="attack", id=guard["id"], target=target["id"]))
+            west.command(dict(op="attack", id=guard["id"], target=target["id"]))
 
-        home = g["rooms"]["-1,0"]
-        friendly = self.west.add("wall", (-1, 0), home["id"])
+        friendly = west.add("wall", (-1, 2), "-1,0")
         with self.assertRaisesRegex(Invalid, "friendly"):
             fire(friendly)
         for kind in ("wall", "tower", "worker"):
-            target = self.east.add(kind, (1, 0), "1,0")
+            target = east.add(kind, (1, 1), "1,0")
             while target["id"] in g["units"]:
                 if guard["fuel"] < 2:
-                    self.west.command(dict(op="supply", id=guard["id"]))
+                    west.command(dict(op="supply", id=guard["id"]))
                 fire(target)
-                self.west.advance(2)
-            self.assertNotIn((1, 0), self.west.blocks)
+                west.advance(2)
+            self.assertNotIn((1, 1), west.blocks)
         base = g["rooms"]["0,0"]
-        # Claim, lose and reclaim a T3. Survivors must never bill the new owner.
-        scout = self.east.add("guard", pos(base), "1,0")
-        g["rooms"]["1,0"].update(wood=10, alloy=2)
-        uid = self.east.command(dict(op="expand", room="0,0", id=scout["id"]))
+        scout = east.add("guard", pos(base), "1,0")
+        ship = east.add("colonist", (1, 1), "1,0")
+        ship["freight"] = dict(credit=128, wood=12, alloy=4, chips=4)
+        uid = east.command(dict(op="expand", room="0,0", id=ship["id"]))
+        self.assertNotEqual(pos(scout), pos(base))
+        west.advance(8)
         outpost = g["units"][uid]
-        wall = self.east.add("wall", (1, 0), "0,0")
-        self.west.command(dict(op="supply", id=guard["id"]))
+        self.assertEqual(outpost["kind"], "core")
+        wall = east.add("wall", (0, 0), "0,0")
+        survivor = east.add("worker", (1, 2), "0,0")
+        west.command(dict(op="supply", id=guard["id"]))
         while uid in g["units"]:
             fire(outpost)
-            self.west.advance(2)
+            west.advance(2)
         self.assertNotIn(wall["id"], g["units"])
-        self.assertEqual(scout["home"], "1,0")
-        self.assertNotEqual(pos(scout), pos(base))
+        self.assertEqual(survivor["home"], "1,0")
         self.assertEqual(g["state"], "playing")
         self.assertEqual(base["credit"], 0)
-        home.update(wood=6, alloy=2)
-        self.west.command(dict(op="expand", room="0,0", id=guard["id"]))
+        ship = west.add("colonist", (-2, 1), "-1,0")
+        ship["freight"] = dict(credit=128, wood=12, alloy=4, chips=4)
+        west.command(dict(op="expand", room="0,0", id=ship["id"]))
+        west.advance(8)
         with self.assertRaisesRegex(Invalid, "noBase"):
-            self.east.command(dict(op="chips", room="0,0"))
-        self.assertEqual(base["credit"], 80)
+            east.command(dict(op="chips", room="0,0"))
+        self.assertEqual((base["credit"], base["chips"]), (83, 4))
 
     def test_tower_card_charges_its_own_t3_and_fog_blocks_target_ids(self):
         g = self.g
@@ -142,7 +155,7 @@ class ConflictTest(unittest.TestCase):
         self.assertEqual(player_view(g)["effects"][-1]["type"], "hit")
 
     def test_ai_funds_development_scouts_and_breaks_an_unprotected_capital(self):
-        for seed in (0, 3, 9, 50, 78):
+        for seed in (5, 7, 78):
             with self.subTest(seed=seed):
                 g = fresh("rival", seed)
                 s = Game(g)
@@ -152,10 +165,14 @@ class ConflictTest(unittest.TestCase):
                 self.assertEqual(g["rooms"]["1,0"]["chips"], 12)
                 self.assertEqual(g["rooms"]["1,0"]["credit"], 395 - 68)
                 miner = next(u for u in g["units"].values() if u["kind"] == "worker")
-                # The new card acts in the same tick, spending movement or collection fees.
+                self.assertIsNotNone(miner["job"])
+                self.assertFalse(miner["trace"])
                 self.assertEqual(ai["stats"]["spent"] + miner["fuel"], 68)
                 self.assertEqual(g["rooms"]["-1,0"]["chips"], 14)
-                s.advance(70)
+                for _ in range(300):
+                    s.advance(1)
+                    if g["rooms"]["0,0"]["core"]:
+                        break
                 forward = g["rooms"]["0,0"]
                 self.assertEqual(g["units"][forward["core"]]["side"], "opponent")
                 self.assertIn(f"{forward['x']},{forward['y']}", ai["seen"])
@@ -166,7 +183,7 @@ class ConflictTest(unittest.TestCase):
                     {"worker", "tower", "forge", "guard"}
                     <= {u["kind"] for u in g["units"].values()}
                 )
-                s.advance(150)
+                s.advance(435)
                 self.assertEqual(g["state"], "lost")
                 self.assertEqual(ai["stats"]["kills"], 1)
                 self.assertIsNone(g["rooms"]["-1,0"]["core"])
@@ -175,6 +192,23 @@ class ConflictTest(unittest.TestCase):
                 s.advance(10)
                 self.assertEqual(g["units"], before["units"])
                 self.assertEqual(g["tick"], before["tick"])
+
+    def test_ai_occupies_a_reachable_flank_where_center_cannot_be_linked(self):
+        for seed in (0, 3, 9, 50):
+            with self.subTest(seed=seed):
+                g = fresh("rival", seed)
+                s = Game(g)
+                s.observe()
+                s.advance(300)
+                self.assertTrue(any(g["rooms"][k]["core"] for k in ("1,-1", "1,1")))
+                self.assertTrue(
+                    any(
+                        u["kind"] == "worker" and u["home"] != "1,0" and u["side"] == "opponent"
+                        for u in s.units.values()
+                    )
+                )
+                self.assertGreater(g["opponent"]["stats"]["forged"], 2)
+                self.assertGreater(g["opponent"]["stats"]["spent"], 0)
 
     def test_no_ai_build_without_funds_and_defense_responds_to_sight(self):
         g = fresh("rival", 3)
@@ -189,14 +223,14 @@ class ConflictTest(unittest.TestCase):
         for _ in range(80):
             sim.advance(1)
             guards = [u for u in g["units"].values() if u["home"] == "1,0" and u["kind"] == "guard"]
-            if guards:
+            if guards and not guards[0]["job"]:
                 break
         self.assertTrue(guards)
         ranger = guards[0]
-        sim.other.command(dict(op="order", id=ranger["id"], action="assault", x=-14, y=-1))
+        sim.other.command(dict(op="order", id=ranger["id"], action="assault", x=14, y=6))
         intruder = sim.add("guard", (9, 0), "-1,0")
         sim.advance(5)
-        self.assertNotEqual((ranger["order"] or {}).get("action"), "assault")
+        self.assertNotEqual(ranger["order"], dict(action="assault", x=14, y=6))
         self.assertLess(intruder["hp"], BLUEPRINTS["guard"]["hp"])
 
     def test_two_account_backups_continue_and_reject_cross_team_forgery(self):
@@ -252,78 +286,110 @@ class ConflictTest(unittest.TestCase):
         g = fresh("rival", 3)
         sim = Game(g)
         sim.observe()
-        home = g["rooms"]["-1,0"]
+        home, middle, east = (g["rooms"][rid] for rid in ("-1,0", "0,0", "1,0"))
 
-        def build(kind, card, x, y):
-            return sim.run(dict(op="build", kind=kind, card=card, x=x, y=y))
+        def cmd(op, **fields):
+            return sim.run(dict(op=op, **fields))
 
-        # A paid expedition can win without a grant or disabling the AI.
-        # Claim B2 first, defend its dock, then send two waves in tandem.
+        def build(kind, x, y, card=None):
+            return cmd("build", kind=kind, x=x, y=y, card=card)
+
+        def order(uid, point, action="assault"):
+            cmd("order", id=uid, action=action, x=point[0], y=point[1])
+
         def until(tick):
             sim.advance(tick - g["tick"])
             self.assertEqual(g["state"], "playing")
 
-        middle = g["rooms"]["0,0"]
-        east = g["rooms"]["1,0"]
-        build("worker", "miner", -13, -1)
-        build("worker", "logger", -15, 1)
-        build("worker", "logger", -15, -3)
-        until(4)
-        scout = build("guard", "patrol", -12, 0)
-        sim.run(dict(op="order", action="move", id=scout, x=middle["x"], y=middle["y"]))
-        forge = build("forge", None, -16, -2)
-        for tick in (6, 12):
-            until(tick)
-            sim.run(dict(op="smelt", id=forge))
+        # Ordinary opening without grants. Escort a charter, then deliver
+        # reinforcements using a separate ship from the western foundry.
+        build("worker", -13, -1, "miner")
+        build("worker", -15, 1, "logger")
+        build("worker", -15, -3, "miner")
         until(14)
-        sim.run(dict(op="expand", room=middle["id"], id=scout))
-        build("worker", "balance", -3, 0)
-        sim.run(dict(op="mode", id=scout, mode="main"))
-        sim.run(dict(op="chips", room=middle["id"], auto=True))
-        until(28)
-        build("tower", "sentry", 1, 1)
-        # Grow income while both islands fabricate. Wait for each island to
-        # afford five equipped rangers with a small reserve for the journey.
-        for tick in range(29, 250):
-            until(tick)
-            if tick in (50, 60):
-                build("worker", "miner", -17, -1)
-            for base in (home, middle):
-                if (
-                    base["chips"] < 10
-                    and not base["chipTicks"]
-                    and base["wood"] >= 5
-                    and base["credit"] > 160
-                ):
-                    sim.run(dict(op="chips", room=base["id"]))
-            if all(
-                r["chips"] >= 10 and r["credit"] >= 520 and r["wood"] >= 10 for r in (home, middle)
-            ):
-                break
-        else:
-            self.fail("The two economies did not fund the expedition")
-        # A visible claim changes the rival's expansion plan to a flank.
+        build("forge", -16, -2, "foundry")
+        cmd("chips", room=home["id"], auto=True)
+        cmd("chips", room=home["id"])
+        until(54)
+        build("beacon", -8, 1)
+        build("barracks", -12, -2)
+        ship = build("colonist", -11, -1)
+        until(88)
+        for preset in ("metal", "third"):
+            cmd("loadCargo", id=ship, room=home["id"], preset=preset)
+        order(ship, pos(middle), "move")
+        first = build("guard", -12, 0, "patrol")
+        until(94)
+        order(first, pos(middle))
+        second = build("guard", -11, -1, "patrol")
+        until(100)
+        order(second, pos(middle))
+        until(110)
+        cmd("expand", room=middle["id"], id=ship)
+        until(120)
+        self.assertEqual(middle["core"], ship)
+        for uid in (first, second):
+            order(uid, (4, 1))
+        build("worker", -1, 0, "balance")
+        cmd("chips", room=middle["id"], auto=True)
+        relief = build("freighter", -15, 0)
+        until(125)
+        for preset in ("metal", "funds"):
+            cmd("loadCargo", id=relief, room=home["id"], preset=preset)
+        order(relief, (-2, 1), "move")
+        until(135)
+        cmd("chips", room=middle["id"])
+        until(153)
+        delivered = cmd("unload", id=relief, room=middle["id"])
+        self.assertGreater(delivered["alloy"], 0)
+        order(relief, (-15, -2), "move")
+        barracks = build("barracks", 4, -1)
+        until(160)
+        tower = build("tower", 5, -1, "sentry")
+        until(180)
         outpost = g["rooms"]["1,-1"]["core"]
         self.assertEqual(sim.units[outpost]["side"], "opponent")
-        for base, sites in (
-            (home, [(-11, -1), (-12, -2), (-12, 0), (-13, -2), (-15, -1)]),
-            (middle, [(2, 1), (0, 1), (1, 0), (1, 2), (0, 0)]),
-        ):
-            self.assertEqual(base["chips"], 10)
-            for x, y in sites:
-                uid = build("guard", "patrol", x, y)
-                sim.run(dict(op="order", id=uid, action="assault", x=east["x"], y=east["y"]))
-            self.assertEqual(base["chips"], 0)
-        sim.advance((-g["tick"]) % 4)
-        for _ in range(48):
+
+        # Hold the forward base. Both barracks train paid units, issuing
+        # ground orders directly when no chips are available for escorts.
+        docks = [
+            (home, [(-11, -1), (-12, 0), (-13, -2), (-12, -3), (-11, 0)]),
+            (middle, [(7, -1), (6, -1), (6, 0), (5, -2), (5, 0), (3, -2), (4, -2), (3, 0)]),
+        ]
+        relay = None
+        for tick in range(180, 500):
+            for r, _ in docks:
+                if not r["chipTicks"] and r["chips"] < 14 and r["wood"] >= 4 and r["credit"] > 160:
+                    cmd("chips", room=r["id"])
+            if tick == 188:
+                build("worker", -3, 0, "miner")
+            if tick == 260:
+                relay = build("beacon", 6, 0)
+            if tick >= 190 and tick % 6 == 0:
+                for r, sites in docks:
+                    if r["credit"] <= 120 or r["wood"] < 2:
+                        continue
+                    for p in sites:
+                        if p not in sim.blocks and (r["id"], p) in sim.net.local:
+                            build("guard", *p, "patrol" if r["chips"] >= 2 else None)
+                            break
+            if not middle["repair"] and middle["credit"] > 65:
+                for uid in (relay, tower, barracks, ship):
+                    u = sim.units.get(uid)
+                    if u and not u["job"] and u["hp"] + 16 <= BLUEPRINTS[u["kind"]]["hp"]:
+                        cmd("repair", id=uid)
+                        break
+            goal = (7, 0) if tick < 264 else pos(east)
+            for u in sim.units.values():
+                if u["side"] != "me" or u["kind"] != "guard" or u["job"]:
+                    continue
+                if u["fuel"] < 10:
+                    cmd("supply", id=u["id"])
+                if not u["order"] or pos(u["order"]) != goal:
+                    order(u["id"], goal)
+            sim.advance(1)
             if g["state"] != "playing":
                 break
-            for u in list(sim.units.values()):
-                if u["side"] != "me" or u["kind"] != "guard":
-                    continue
-                if u["fuel"] < 14 and g["rooms"][u["home"]]["credit"] > 90:
-                    sim.run(dict(op="supply", id=u["id"]))
-            sim.advance(4)
         self.assertEqual(g["state"], "won")
         self.assertGreater(g["opponent"]["stats"]["kills"], 0)
         self.assertIsNone(g["rooms"]["1,0"]["core"])
