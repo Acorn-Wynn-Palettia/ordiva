@@ -243,6 +243,8 @@ class PortableIndustry(unittest.TestCase):
             b["schema"] = 1
             g["version"] = 2 if battle else 1
             del g["size"], g["inbound"]
+            if mode == "rival":
+                del g["difficulty"], g["opponent"]["strategy"]
             g["chips"] = 27  # Old stocks above the new ceiling remain spendable.
             if battle:
                 g["opponent"]["chips"] = 11

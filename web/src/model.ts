@@ -61,6 +61,7 @@ export type World = {
   size: number
   tick: number
   mode: Mode
+  difficulty?: string
   network: (Point & { id: string; parent: string | null; home: string; hops: number })[]
   state: Status
   radius: number
@@ -114,8 +115,11 @@ export type Rules = {
   presets: string[]
   size: number
   sizes: number[]
+  difficulties: string[]
 }
-export type Slot = Pick<World, 'mode' | 'state' | 'seed' | 'tick' | 'size'> & { saved: number }
+export type Slot = Pick<World, 'mode' | 'state' | 'seed' | 'tick' | 'size' | 'difficulty'> & {
+  saved: number
+}
 export type Host = { enabled: boolean; tokens: number; fee: number }
 export type BatchResult = { applied: number; skipped: Record<string, number> }
 export type Data = {

@@ -112,6 +112,7 @@ def _visible(g, side):
         return view
 
     view.pop("opponent")
+    view.pop("strategy", None)
     view.pop("seq")
     view["capital"] = capital(g, side)
     view["enemyCapital"] = capital(g, "opponent" if side == "me" else "me")
@@ -186,6 +187,7 @@ def state(book, result=None, *, side="me"):
                 "mode": s["mode"],
                 "seed": s["seed"],
                 "size": s["size"],
+                "difficulty": s.get("difficulty"),
                 "tick": s["tick"],
                 "state": s["state"],
                 "saved": book["savedAt"][str(i)],
@@ -235,7 +237,13 @@ def request(book, cmd, now=None, *, side="me", joined=False):
             book["savedAt"][key] = now
         elif op == "new":
             check(cmd.get("mode") in MODES)
-            game = fresh(cmd["mode"], cmd.get("seed"), book["cards"], size=cmd.get("size", SIZE))
+            game = fresh(
+                cmd["mode"],
+                cmd.get("seed"),
+                book["cards"],
+                size=cmd.get("size", SIZE),
+                difficulty=cmd.get("difficulty", "normal"),
+            )
             Game(game).observe()
             book["saves"][key] = game
             book["savedAt"][key] = now

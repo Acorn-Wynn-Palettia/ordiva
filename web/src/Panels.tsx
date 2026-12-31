@@ -73,7 +73,8 @@ export function Worlds({
     seed?: number,
     text?: string,
     overwrite?: boolean,
-    size?: number
+    size?: number,
+    difficulty?: string
   ) => void
 }) {
   const { t, d, send, notify } = useUI()
@@ -99,6 +100,7 @@ export function Worlds({
   }
   const [chosen, choose] = useState<number>()
   const [size, setSize] = useState(d.rules.size)
+  const [difficulty, chooseDifficulty] = useState('normal')
   const [mode, setMode] = useState<Mode>('tutorial')
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 1000000))
   const [confirmed, confirm] = useState(false)
@@ -117,6 +119,7 @@ export function Worlds({
                 <p>
                   {s
                     ? t(s.mode) +
+                      (s.difficulty ? ' · ' + t('ai_' + s.difficulty) : '') +
                       ' · ' +
                       s.size +
                       '×' +
@@ -218,6 +221,25 @@ export function Worlds({
                   {mode === m && <Check />}
                 </button>
               ))}
+              {mode === 'rival' && (
+                <div className="stack tight subpanel">
+                  <label className="row">
+                    <span className="grow">{t('difficulty')}</span>
+                    <select
+                      aria-label={t('difficulty')}
+                      value={difficulty}
+                      onChange={(e) => chooseDifficulty(e.target.value)}
+                    >
+                      {d.rules.difficulties.map((level) => (
+                        <option key={level} value={level}>
+                          {t('ai_' + level)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <small>{t('ai_' + difficulty + 'Help')}</small>
+                </div>
+              )}
               {mode !== 'tutorial' && (
                 <label className="row">
                   <span className="grow">{t('roomSize')}</span>
@@ -263,7 +285,8 @@ export function Worlds({
                     seed,
                     undefined,
                     confirmed,
-                    mode === 'tutorial' ? d.rules.size : size
+                    mode === 'tutorial' ? d.rules.size : size,
+                    mode === 'rival' ? difficulty : undefined
                   )
             }
           >
@@ -368,6 +391,7 @@ export function Settings({
         </p>
         <p className="meta">
           Ordiva · {d.version} · {t('seed')} {d.world.seed}
+          {d.world.difficulty && ' · ' + t('ai_' + d.world.difficulty)}
         </p>
       </div>
     </Modal>

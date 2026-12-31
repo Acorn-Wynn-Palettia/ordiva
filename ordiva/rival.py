@@ -3,6 +3,22 @@
 from .cards import FEE, Invalid
 from .world import BLUEPRINTS, DEPLOY_REACH, FULL, PRICES, capital, dist, pos, sight
 
+# These are commander settings. The world has just one economy and clock.
+CADENCE = {"easy": 8, "normal": 4, "hard": 2}
+MEMORY = {"easy": 0, "normal": 24, "hard": 120}
+
+
+def observe(sim, live):
+    """Record sightings, never target IDs or hidden orders. Re-scouting clears stale reports."""
+    tick = sim.g["tick"]
+    plan = sim.team["strategy"]
+    cutoff = tick - MEMORY[sim.g["difficulty"]]
+    enemies = [u for u in sim.units.values() if u["side"] != sim.side and pos(u) in live]
+    reports = [note for note in plan["reports"] if note["tick"] >= cutoff and pos(note) not in live]
+    reports.extend(dict(kind=u["kind"], x=u["x"], y=u["y"], tick=tick) for u in enemies)
+    plan["reports"] = reports[-24:]
+    return enemies
+
 
 def issue(sim, op, **fields):
     """A full dock, a depleted mine or a rival at a flag can foil a plan."""
@@ -316,11 +332,11 @@ def govern(sim, room, own, enemies, bases):
 
 
 def manage(sim):
-    if sim.g["tick"] % 4 != 1:
+    if (sim.g["tick"] - 1) % CADENCE[sim.g["difficulty"]]:
         return
     live = sight(sim.g, sim.side)
     own = [u for u in sim.units.values() if u["side"] == sim.side]
-    enemies = [u for u in sim.units.values() if u["side"] != sim.side and pos(u) in live]
+    enemies = observe(sim, live)
     bases = [sim.room(u["home"]) for u in own if u["kind"] == "core"]
     for room in bases:
         govern(sim, room, own, enemies, bases)

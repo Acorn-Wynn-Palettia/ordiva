@@ -374,14 +374,15 @@ function App() {
     seed?: number,
     text?: string,
     overwrite = false,
-    size = 15
+    size = 15,
+    difficulty?: string
   ) {
     setPlaying(false)
     const data = await send(
       text !== undefined
         ? { op: 'restore', slot, text, overwrite }
         : mode
-          ? { op: 'new', mode, seed, slot, overwrite, size }
+          ? { op: 'new', mode, seed, slot, overwrite, size, difficulty }
           : { op: 'switch', slot }
     )
     if (data) {

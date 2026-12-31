@@ -77,6 +77,7 @@ PRICES = {
     "expand": {"credit": 45, "wood": 6, "alloy": 2},
 }
 STEPS = ((1, 0), (0, 1), (-1, 0), (0, -1))
+DIFFICULTIES = ("easy", "normal", "hard")
 BATTLES = ("duel", "rival")
 CAPITALS = {"me": "-1,0", "opponent": "1,0"}
 MODES = ("tutorial", "frontier", "peaceful", *BATTLES)
@@ -337,6 +338,10 @@ def upgrade_world(g):
     check("size" not in g, "version")
     check("inbound" not in g, "version")
     g["inbound"] = []
+    if g["mode"] == "rival":
+        check("difficulty" not in g and "strategy" not in g["opponent"], "version")
+        g["difficulty"] = "normal"
+        g["opponent"]["strategy"] = strategy()
     if "tiles" in g:
         mark_nests(g)
     g["size"] = SIZE
@@ -355,9 +360,16 @@ def upgrade_world(g):
     g["version"] = WORLD_VERSION
 
 
-def fresh(mode="tutorial", seed=1, library=None, *, size=SIZE):
+def strategy():
+    return {"goal": None, "since": 0, "reports": []}
+
+
+def fresh(mode="tutorial", seed=1, library=None, *, size=SIZE, difficulty="normal"):
     check(mode in MODES and integer(seed, 0, 2**31 - 1))
     check(type(size) is int and size in SIZES and (mode != "tutorial" or size == SIZE), "badSize")
+    check(
+        difficulty in DIFFICULTIES and (mode == "rival" or difficulty == "normal"), "badDifficulty"
+    )
     span = 0 if mode == "tutorial" else 1
     g = {
         "version": WORLD_VERSION,
@@ -425,6 +437,9 @@ def fresh(mode="tutorial", seed=1, library=None, *, size=SIZE):
             "log": [],
             "library": PRESETS.copy(),
         }
+        if mode == "rival":
+            g["difficulty"] = difficulty
+            g["opponent"]["strategy"] = strategy()
         for side, rid in CAPITALS.items():
             base = g["rooms"][rid]
             core = add_unit(g, "core", *pos(base), rid, side=side)

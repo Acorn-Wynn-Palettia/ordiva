@@ -248,7 +248,7 @@ def _restore(payload, existing):
     w = payload["world"]
     check(payload["version"] == w["version"])
     upgrade_world(w)
-    g = fresh(w["mode"], w["seed"], size=w["size"])
+    g = fresh(w["mode"], w["seed"], size=w["size"], difficulty=w.get("difficulty", "normal"))
     check(w.keys() == g.keys() - TRANSIENT)
     battle = g["mode"] in BATTLES
     if g["size"] > SIZE:
@@ -268,6 +268,17 @@ def _restore(payload, existing):
     check(integer(w["lesson"], 0, len(LESSONS)))
     check(w["nextWave"] is None or integer(w["nextWave"], 1, MAX_COUNT))
     check(all(integer(w[k], 0, MAX_COUNT) for k in ("tick", "seq", "wave")))
+    if g["mode"] == "rival":
+        strategy = w["opponent"]["strategy"]
+        check(strategy.keys() == {"goal", "since", "reports"})
+        check(strategy["goal"] is None or strategy["goal"] in g["rooms"])
+        check(integer(strategy["since"], 0, w["tick"]))
+        check(type(strategy["reports"]) is list and len(strategy["reports"]) <= 24)
+        for report in strategy["reports"]:
+            check(report.keys() == {"x", "y", "kind", "tick"})
+            check(all(integer(n, -g["radius"], g["radius"]) for n in pos(report)))
+            check(report["kind"] in BLUEPRINTS and report["kind"] not in WILD)
+            check(integer(report["tick"], 0, w["tick"]))
     inbound = w["inbound"]
     check(type(inbound) is list and len(inbound) <= min(7 * w["wave"], 30))
     for u in inbound:

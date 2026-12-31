@@ -31,6 +31,7 @@ from .world import (
     CHIP_TARGET,
     CHIP_TIME,
     DEPLOY_REACH,
+    DIFFICULTIES,
     FULL,
     HALF,
     HOLD,
@@ -92,6 +93,7 @@ RULES = {
     "presets": list(PRESETS),
     "size": SIZE,
     "sizes": SIZES,
+    "difficulties": DIFFICULTIES,
 }
 
 

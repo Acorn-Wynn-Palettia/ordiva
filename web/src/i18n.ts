@@ -20,6 +20,26 @@ const words: Record<string, [string, string]> = {
     '在九个相连房间自由建设，准备好后可主动召来敌人。',
   ],
   rival: ['Rival colony', '对抗 AI 势力'],
+  difficulty: ['AI difficulty', 'AI 基地难度'],
+  badDifficulty: [
+    'Choose a listed AI difficulty for Rival colony.',
+    '请在对抗 AI 势力中选择列表内的难度。',
+  ],
+  ai_easy: ['Easy', '简单'],
+  ai_normal: ['Normal', '标准'],
+  ai_hard: ['Hard', '困难'],
+  ai_easyHelp: [
+    'Slower decisions, one expansion and small raids.',
+    '决策较慢，尝试一次扩张和小队进攻。',
+  ],
+  ai_normalHelp: [
+    'Scouts routes and sends reinforcements to threatened colonies.',
+    '侦察路线，保护运输并增援受威胁的基地。',
+  ],
+  ai_hardHelp: [
+    'Remembers recent threats and develops multiple fronts. No production or resource bonus.',
+    '记住近期威胁，经营多条战线。生产速度和资源与玩家相同。',
+  ],
   rivalDesc: [
     'Face an independent colony that mines, expands and attacks. Destroy its home base.',
     '对手会采集、扩张、守卫和出击。摧毁对方主基地获胜。',
