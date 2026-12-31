@@ -13,11 +13,13 @@ import {
   Trash2,
   WandSparkles,
 } from 'lucide-react'
-import { generate, preflight, promptFor } from './cards'
+import { generate, preflight, promptFor, routeDraft, sample } from './cards'
 import { hostRequest } from './transport'
 import { Icon, Modal, NumberField, Tabs, Tool, cardName, useUI } from './ui'
 import {
   available,
+  friendlyBases,
+  type FreightRoute,
   unitLink,
   shipping,
   needsRecipe,
@@ -32,6 +34,79 @@ import type { T } from './i18n'
 function condition(t: T, k: string) {
   return t(k === 'cargo' ? 'cargoCondition' : k)
 }
+const materialKey = (k: string) => (k === 'chips' ? 'chip' : k)
+
+function RouteFields({ plan, change }: { plan: FreightRoute; change: (plan: FreightRoute) => void }) {
+  const { d, t } = useUI()
+  const bases = friendlyBases(d.world)
+  const limit = (k: string) => Math.floor(d.rules.hold / d.rules.weights[k])
+  const { resource, amount, reserve } = plan
+  const swap = () => change({ ...plan, source: plan.destination, destination: plan.source })
+  return (
+    <div className="routeFields">
+      {(['source', 'destination'] as const).map((field) => {
+        const id = plan[field]
+        const other = field === 'source' ? 'destination' : 'source'
+        return (
+          <label key={field}>
+            {t(field)}
+            <select
+              value={bases.some((b) => b.id === id) ? id : ''}
+              onChange={(e) =>
+                e.target.value === plan[other] ? swap() : change({ ...plan, [field]: e.target.value })
+              }
+            >
+              <option value="" disabled>
+                {t('selectBase')}
+              </option>
+              {bases.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {roomName(b)} · {t(materialKey(resource))}{' '}
+                  {b[resource as 'credit' | 'wood' | 'alloy' | 'chips']}
+                </option>
+              ))}
+            </select>
+          </label>
+        )
+      })}
+      <label>
+        {t('routeMaterial')}
+        <select
+          value={resource}
+          onChange={(e) => {
+            const key = e.target.value
+            change({
+              ...plan,
+              resource: key,
+              amount: Math.min(amount, limit(key)),
+              reserve: Math.min(reserve, d.rules.storageLimits[key]),
+            })
+          }}
+        >
+          {Object.keys(d.rules.weights).map((k) => (
+            <option value={k} key={k}>
+              {t(materialKey(k))}
+            </option>
+          ))}
+        </select>
+      </label>
+      <NumberField
+        label={t('perTrip', limit(resource))}
+        n={amount}
+        min={1}
+        max={limit(resource)}
+        set={(n) => change({ ...plan, amount: n })}
+      />
+      <NumberField
+        label={t('keepStock')}
+        n={reserve}
+        max={d.rules.storageLimits[resource]}
+        set={(n) => change({ ...plan, reserve: n })}
+      />
+    </div>
+  )
+}
+
 function RuleRows({ card }: { card: Card }) {
   const { t, d } = useUI()
   return (
@@ -46,6 +121,14 @@ function RuleRows({ card }: { card: Card }) {
           <b>
             {t(r.do)} {r.do === 'make' ? r.recipe : ''}
             {r.do === 'train' && ' · ' + cardName(r.equip || null, d, t)}
+            {r.route && (
+              <>
+                <br />
+                {roomName({ id: r.route.source })} → {roomName({ id: r.route.destination })}
+                <br />
+                {t('shipment', t(materialKey(r.route.resource)), r.route.amount, r.route.reserve)}
+              </>
+            )}
           </b>
         </div>
       ))}
@@ -86,8 +169,7 @@ export function CardsDialog({ unit, port, recipe }: Props) {
     showJson('')
   }
   function edit(k?: string) {
-    const c = g.library[k || rules.defaults[target]!]
-    setCard({ ...c, name: k ? cardName(k, d, t) : t('sampleCard') })
+    setCard(k ? { ...g.library[k], name: cardName(k, d, t) } : sample(d, target, t, unit?.home))
     setTab('editor')
   }
   function added(k: string) {
@@ -143,6 +225,11 @@ export function CardsDialog({ unit, port, recipe }: Props) {
             </span>
           )}
         </div>
+        {target === 'freighter' && (
+          <p className="subpanel">
+            {t(friendlyBases(g).length < 2 ? 'missingDepot' : 'routeHint', rules.deployReach)}
+          </p>
+        )}
         {target === 'barracks' && (
           <p className="subpanel">
             {t(
@@ -174,7 +261,7 @@ export function CardsDialog({ unit, port, recipe }: Props) {
               {editable && (
                 <button className="soft" onClick={() => edit()}>
                   <Plus size={17} />
-                  {t('newCard')}
+                  {t(target === 'freighter' ? 'newRoute' : 'newCard')}
                 </button>
               )}
             </div>
@@ -185,7 +272,11 @@ export function CardsDialog({ unit, port, recipe }: Props) {
                   <small>{t(rules.presets.includes(active) ? 'preset' : 'custom')}</small>
                 </div>
                 <RuleRows card={selected} />
-                {!available(selected, g) && <p className="danger">{t('missingRecipe')}</p>}
+                {!available(selected, g) && (
+                  <p className="danger">
+                    {t(target === 'freighter' ? 'missingDepot' : 'missingRecipe')}
+                  </p>
+                )}
                 <div className="row wraps">
                   {editable && (
                     <button className="soft" onClick={() => edit(active)}>
@@ -257,11 +348,7 @@ export function CardsDialog({ unit, port, recipe }: Props) {
           </div>
         )}
         {tab === 'editor' && (
-          <Editor
-            card={card || { ...g.library[rules.defaults[target]!], name: t('sampleCard') }}
-            update={setCard}
-            added={added}
-          />
+          <Editor card={card || sample(d, target, t, unit?.home)} update={setCard} added={added} />
         )}
         {tab === 'generate' && <Workshop key={target} target={target} base={card} added={added} />}
       </div>
@@ -300,6 +387,8 @@ function Editor({
         if (next.do === 'train') {
           if (next.equip === undefined) next.equip = d.rules.defaults.guard || null
         } else delete next.equip
+        if (next.do === 'haul') next.route ??= routeDraft(d)
+        else delete next.route
         return next
       })
     )
@@ -373,6 +462,9 @@ function Editor({
                   </option>
                 ))}
             </select>
+            {rows[i].route && (
+              <RouteFields plan={rows[i].route!} change={(route) => change(i, { route })} />
+            )}
             {action === 'train' && (
               <select
                 aria-label={t('guardEquip')}
@@ -433,6 +525,11 @@ function Editor({
           </div>
         )
       })}
+      {card.target === 'freighter' && !available(card, d.world) && (
+        <small className="danger">
+          {t(rows.some((r) => r.route && !r.route.amount) ? 'badRoute' : 'missingDepot')}
+        </small>
+      )}
       <div className="row buttons">
         <button
           className="soft"

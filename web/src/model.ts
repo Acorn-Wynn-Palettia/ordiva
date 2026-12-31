@@ -18,7 +18,21 @@ export type Sprite = Kind | TileKind | 'logger' | 'chip' | 'alloy' | 'wood' | 't
 export type Mode = 'tutorial' | 'frontier' | 'peaceful' | 'rival' | 'duel'
 export type Status = 'playing' | 'won' | 'lost' | 'endless'
 export type Price = { credit: number; wood?: number; alloy?: number }
-export type CardRule = { when: string; n: number; do: string; recipe?: string; equip?: string | null }
+export type FreightRoute = {
+  source: string
+  destination: string
+  resource: string
+  amount: number
+  reserve: number
+}
+export type CardRule = {
+  when: string
+  n: number
+  do: string
+  recipe?: string
+  equip?: string | null
+  route?: FreightRoute
+}
 export type Card = { name: string; target: Kind; rules: CardRule[] }
 export type Tile = Point & { kind: TileKind; stock: number; nest?: boolean }
 export type Unit = Point & {
@@ -108,6 +122,7 @@ export type Rules = {
   repairTime: number
   repairHP: number
   weights: Record<string, number>
+  storageLimits: Record<string, number>
   hold: number
   loads: Record<string, Record<string, number>>
   deployReach: number
@@ -148,8 +163,17 @@ export type Build = { kind: Kind; card: string | null }
 export type Layer = 'nature' | 'traffic' | 'vision' | 'defense' | 'credit' | 'wood' | 'alloy' | string
 export type Send = (cmd: Command) => Promise<Data | undefined>
 export const needsRecipe = (r: CardRule) => r.when === 'lowCustom' || r.do === 'make'
+export const friendlyBases = (g: World) => Object.values(g.rooms).filter((r) => r.core && !r.enemy)
 export const available = (c: Card, g: World) =>
-  c.rules.every((r) => !needsRecipe(r) || (!!r.recipe && Object.hasOwn(g.blueprints, r.recipe)))
+  c.rules.every((r) => {
+    if (needsRecipe(r)) return !!r.recipe && Object.hasOwn(g.blueprints, r.recipe)
+    if (r.do === 'haul') {
+      const a = g.rooms[r.route?.source || ''],
+        b = g.rooms[r.route?.destination || '']
+      return a !== b && !!a?.core && !a.enemy && !!b?.core && !b.enemy && !!r.route?.amount
+    }
+    return true
+  })
 export const keyOf = (p: Point) => p.x + ',' + p.y
 export const region = (x: number, size: number) => Math.floor((x + Math.floor(size / 2)) / size)
 export const roomOf = (p: Point, size: number) => region(p.x, size) + ',' + region(p.y, size)
@@ -159,7 +183,7 @@ export const same = (a: Point, b: Point) => a.x === b.x && a.y === b.y
 export const carrier = (u: Unit) => u.kind === 'freighter' || u.kind === 'colonist'
 export const movable = (u: Unit) => u.kind === 'worker' || u.kind === 'guard' || carrier(u)
 export const mobileKind = (k: Kind) => ['worker', 'guard', 'colonist', 'freighter'].includes(k)
-export const roomName = (room: Room) => {
+export const roomName = (room: Pick<Room, 'id'>) => {
   const [x, y] = room.id.split(',').map(Number)
   return String.fromCharCode(66 + x) + (y + 2)
 }

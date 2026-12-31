@@ -69,10 +69,32 @@ OPS = {
     "tower": ["fire"],
     "forge": ["smelt", "make"],
     "barracks": ["train"],
+    "freighter": ["haul"],
     "core": ["mend"],
 }
 COMMON = ["wait", "local1", "local2"]
 FEE = 2
+
+
+def _route(plan):
+    # World imports the built-in cards. Routes are player-defined, never resolved
+    # while the module initializes. Ownership is checked against the running game.
+    from .world import HOLD, STORAGE_LIMITS, WEIGHTS
+
+    check(
+        type(plan) is dict
+        and plan.keys() == {"source", "destination", "resource", "amount", "reserve"},
+        "badRoute",
+    )
+    for key in ("source", "destination"):
+        check(
+            type(plan[key]) is str and re.fullmatch(r"(?:-1|0|1),(?:-1|0|1)", plan[key]), "badRoute"
+        )
+    check(plan["source"] != plan["destination"], "badRoute")
+    material = plan["resource"]
+    check(type(material) is str and material in WEIGHTS, "badRoute")
+    check(integer(plan["amount"], 1, HOLD // WEIGHTS[material]), "badRoute")
+    check(integer(plan["reserve"], 0, STORAGE_LIMITS[material]), "badRoute")
 
 
 def validate(card: Any):
@@ -90,7 +112,12 @@ def validate(card: Any):
             fields.add("recipe")
         if row.get("do") == "train":
             fields.add("equip")
+        if row.get("do") == "haul":
+            fields.add("route")
         check(row.keys() == fields, "badCard")
+        if "route" in row:
+            check(role == "freighter", "wrongKind")
+            _route(row["route"])
         if "equip" in row:
             check(role == "barracks", "wrongKind")
             check(row["equip"] in (None, "patrol", "escort"), "badCard")

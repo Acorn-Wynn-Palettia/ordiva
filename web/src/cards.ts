@@ -1,5 +1,57 @@
 import type { Lang, T } from './i18n'
-import type { Card, Data, Kind } from './model'
+import { friendlyBases, roomName, type Card, type Data, type FreightRoute, type Kind } from './model'
+
+// A route is a player card with explicit endpoints, never a preset tied to one seed.
+export function routeDraft(d: Data, home?: string): FreightRoute {
+  const bases = friendlyBases(d.world)
+  const source =
+    (
+      bases.find((r) => r.id === home) ||
+      bases.find((r) => r.id === (d.world.capital || '0,0')) ||
+      bases[0]
+    )?.id || ''
+  return {
+    source,
+    destination: bases.find((r) => r.id !== source)?.id || '',
+    resource: 'wood',
+    amount: d.rules.loads.half.wood,
+    reserve: 0,
+  }
+}
+export function sample(d: Data, target: Kind, t: T, home?: string): Card {
+  if (target === 'freighter')
+    return {
+      name: t('newRoute'),
+      target,
+      rules: [{ when: 'always', n: 0, do: 'haul', route: routeDraft(d, home) }],
+    }
+  return { ...d.world.library[d.rules.defaults[target]!], name: t('sampleCard') }
+}
+
+function routePrompt(d: Data, lang: Lang) {
+  const bases = friendlyBases(d.world)
+  if (bases.length < 2)
+    return lang === 'zh'
+      ? '当前不足两座己方基地，不能使用 haul。'
+      : 'Fewer than two friendly bases. Do not use haul.'
+  const sites = JSON.stringify(bases.map((b) => ({ id: b.id, room: roomName(b) })))
+  const items = JSON.stringify(
+    Object.entries(d.rules.weights).map(([resource, w]) => ({
+      resource,
+      maxAmount: Math.floor(d.rules.hold / w),
+      maxReserve: d.rules.storageLimits[resource],
+    }))
+  )
+  return (
+    (lang === 'zh'
+      ? '仅 do="haul" 的行必须加 route 对象。source、destination 为不同己方基地的 id 字符串，resource 为物资原名，amount 为每趟最多装多少（整数 1..maxAmount），reserve 为装货时在来源保留多少（整数 0..maxReserve）。空载时往来源，有同类货物时往目标，自动重试。基地和物资上限如下。'
+      : 'Only do="haul" requires a route object. Use source and destination (different friendly base id strings), resource (exact identifier), amount (integer 1..maxAmount per pickup), reserve (integer 0..maxReserve left at source when loading). Empty ships collect, matching cargo goes to the destination, retrying as needed. Friendly bases and material limits follow.') +
+    '\n' +
+    sites +
+    '\n' +
+    items
+  )
+}
 
 export function promptFor(d: Data, target: Kind, goal: string, t: T, lang: Lang, base?: Card) {
   const { rules, world } = d
@@ -8,7 +60,7 @@ export function promptFor(d: Data, target: Kind, goal: string, t: T, lang: Lang,
     ...rules.operations[target]!,
     ...rules.common,
     ...(target === 'core' ? [] : ['owner']),
-  ].filter((k) => k !== 'make' || recipes.length)
+  ].filter((k) => (k !== 'make' || recipes.length) && (k !== 'haul' || friendlyBases(world).length >= 2))
   const recipeList = JSON.stringify(
     recipes.map((name) => ({
       name,
@@ -31,7 +83,10 @@ export function promptFor(d: Data, target: Kind, goal: string, t: T, lang: Lang,
   const actions = ops.map((k) => k + ' — ' + t(k)).join('\n')
   const job = goal.trim().slice(0, 500)
   const example = {
-    ...world.library[rules.defaults[target]!],
+    ...sample(d, target, t),
+    ...(target === 'freighter' && !ops.includes('haul')
+      ? { rules: [{ when: 'always', n: 0, do: 'wait' }] }
+      : {}),
     name: lang === 'en' ? 'Routine' : '自动策略',
   }
   const context = base ? JSON.stringify(base) : ''
@@ -56,6 +111,7 @@ export function promptFor(d: Data, target: Kind, goal: string, t: T, lang: Lang,
       target === 'barracks'
         ? '仅 do="train" 的行必须加 equip，取 null（不装卡）、"patrol" 或 "escort"。lowGuards 统计所属基地的巡卫机，包含在制。每次建造一台，按正常成本计费，预装另耗芯片。'
         : '',
+      target === 'freighter' ? routePrompt(d, lang) : '',
       'when 可选项（库存指所属基地，视野指本机）',
       when,
       'do 可选项',
@@ -90,6 +146,7 @@ export function promptFor(d: Data, target: Kind, goal: string, t: T, lang: Lang,
     target === 'barracks'
       ? 'Only a do="train" row requires equip: null (no card), "patrol" or "escort". lowGuards counts home rangers, including those in production. Each job pays normal costs plus chips for any starter card.'
       : '',
+    target === 'freighter' ? routePrompt(d, lang) : '',
     'Allowed when (stock means the home base, sight is this machine’s own)',
     when,
     'Allowed do',
@@ -185,6 +242,26 @@ export function preflight(text: string) {
     card.rules.some((row: unknown) => {
       if (!row || typeof row !== 'object') return true
       const recipe = ('when' in row && row.when === 'lowCustom') || ('do' in row && row.do === 'make')
+      if ('do' in row && row.do === 'haul') {
+        if (
+          card.target !== 'freighter' ||
+          Object.keys(row).sort().join() !== 'do,n,route,when' ||
+          !('route' in row) ||
+          !row.route ||
+          typeof row.route !== 'object' ||
+          Object.keys(row.route).sort().join() !== 'amount,destination,reserve,resource,source'
+        )
+          return true
+        const { source, destination, resource, amount, reserve } = row.route as FreightRoute
+        return (
+          ![source, destination].every(
+            (id) => typeof id === 'string' && /^(?:-1|0|1),(?:-1|0|1)$/.test(id)
+          ) ||
+          !['credit', 'wood', 'alloy', 'chips'].includes(resource) ||
+          !Number.isInteger(amount) ||
+          !Number.isInteger(reserve)
+        )
+      }
       const train = 'do' in row && row.do === 'train'
       if (
         train &&

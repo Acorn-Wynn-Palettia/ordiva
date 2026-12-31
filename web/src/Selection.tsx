@@ -16,6 +16,10 @@ function signature(c: Card) {
     c.rules.map((r) => {
       // Preserve signatures of existing cards, including forge recipes.
       const fields = [r.when, r.n, r.do, r.recipe]
+      if (r.route) {
+        const { source, destination, resource, amount, reserve } = r.route
+        return [...fields, source, destination, resource, amount, reserve]
+      }
       return r.do === 'train' ? [...fields, r.equip] : fields
     }),
   ])

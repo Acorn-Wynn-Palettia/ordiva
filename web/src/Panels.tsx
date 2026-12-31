@@ -1154,6 +1154,11 @@ export function Inspector({
                         {t(u.mode)}
                       </button>
                     </div>
+                    {(u.kind === 'barracks' || u.kind === 'freighter') && !u.cards[0] && (
+                      <button className="soft" onClick={() => cards(u, 0)}>
+                        {t(u.kind === 'freighter' ? 'configureRoute' : 'configureTraining')}
+                      </button>
+                    )}
                     <div className="ports">
                       {u.cards.map((key, i) => (
                         <button key={i} onClick={() => cards(u, i)} aria-label={t('port', i)}>

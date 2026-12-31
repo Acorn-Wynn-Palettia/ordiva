@@ -61,6 +61,12 @@ PRODUCERS.update(guard="barracks", freighter="forge", core="colonist")
 REPAIR_TIME, REPAIR_HP = 6, 24
 HOLD = 384
 WEIGHTS = {"credit": 1, "wood": 8, "alloy": 16, "chips": 24}
+STORAGE_LIMITS = {
+    "credit": CAPACITY,
+    "wood": STOCK_LIMIT,
+    "alloy": STOCK_LIMIT,
+    "chips": CHIP_LIMIT,
+}
 # Targets, not incremental amounts. Topping up a partial load cannot exceed the hold.
 LOADS = {
     "half": {"credit": 192, "wood": 12, "alloy": 3, "chips": 2},

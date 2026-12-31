@@ -48,6 +48,7 @@ from .world import (
     SIZE,
     SIZES,
     STOCK_LIMIT,
+    STORAGE_LIMITS,
     TIMES,
     WEIGHTS,
     WILD,
@@ -86,6 +87,7 @@ RULES = {
     "repairHP": REPAIR_HP,
     "hold": HOLD,
     "weights": WEIGHTS,
+    "storageLimits": STORAGE_LIMITS,
     "loads": LOADS,
     "deployReach": DEPLOY_REACH,
     "lessons": LESSONS,
@@ -265,10 +267,25 @@ class Game:
                         self.remove(v)
         self.fx("break", u)
 
+    def freight_bases(self, plan):
+        endpoints = []
+        for rid in (plan["source"], plan["destination"]):
+            room = self.g["rooms"].get(rid)
+            core = room and self.units.get(room["core"])
+            check(core and core["side"] == self.side, "missingDepot")
+            endpoints.append(room)
+        return endpoints
+
+    def check_card_context(self, card):
+        check_recipes(card, self.team["blueprints"])
+        for row in card["rules"]:
+            if "route" in row:
+                self.freight_bases(row["route"])
+
     def card(self, key, kind, room):
         check(type(key) is str and key in self.team["library"], "badCard")
         check(self.team["library"][key]["target"] == kind, "wrongKind")
-        check_recipes(self.team["library"][key], self.team["blueprints"])
+        self.check_card_context(self.team["library"][key])
         check(room["chips"] >= FEE, "needChip")
 
     def check_space(self):
@@ -366,7 +383,7 @@ class Game:
 
     def register(self, cmd):
         card = parse(cmd["text"]) if "text" in cmd else validate(cmd.get("card"))
-        check_recipes(card, self.team["blueprints"])
+        self.check_card_context(card)
         for key, current in self.team["library"].items():
             if card == current:
                 return key
@@ -1025,6 +1042,37 @@ class Game:
         else:
             u.update(status="watching", path=[])
 
+    def haul(self, ship, room, plan):
+        """One physical step per tick. The hold itself survives pauses and saves."""
+        source, destination = self.freight_bases(plan)
+        material = plan["resource"]
+        carrying = bool(ship["freight"].get(material))
+        dock = destination if carrying else source
+        if self.rid(pos(ship)) == dock["id"] and dist(pos(ship), pos(dock)) <= DEPLOY_REACH:
+            if carrying:
+                production.transfer(ship, dock, resource=material)
+                ship.update(status="unloadedCargo", path=[])
+                return
+            space = production.storage_space(destination, material)
+            check(space, "noUnload")
+            amount = min(plan["amount"], source[material] - plan["reserve"], space)
+            check(amount > 0, "noLoad")
+            check(HOLD - production.weight(ship["freight"]) >= WEIGHTS[material], "noLoad")
+            # Do not drain the dock into the hold before buying the fuel to leave.
+            # A severed route waits at the source without withdrawing a shipment.
+            _, steps = self.journey(ship, production.dock_tiles(destination), room, 1)
+            if ship["fuel"] < min(steps, FULL) and material == "credit":
+                check(self.refuel(ship) > 0, "needCredit")
+                ship.update(status="refueling", path=[])
+                return
+            production.transfer(ship, source, resource=material, quantity=amount)
+            ship.update(status="loadedCargo", path=[])
+            return
+        path, _ = self.journey(ship, production.dock_tiles(dock), room, 1)
+        if not ship["fuel"]:
+            check(self.refuel(ship) > 0, "needCredit")
+        self.move(ship, path, "toDestination" if carrying else "toSource")
+
     def act(self, u):
         self.managed(u)
         room = self.room(u["home"])
@@ -1118,6 +1166,8 @@ class Game:
         elif op == "mend" and damaged and not u["cool"] and not room["repair"]:
             self.repair(min(damaged, key=lambda v: v["hp"] / max_hp(v)))
             u.update(cool=REPAIR_TIME, status="mend")
+        elif op == "haul":
+            self.haul(u, room, row["route"])
         elif op == "train":
             production.train(self, u, row["equip"])
         elif op in ("smelt", "make") and not u["cool"]:

@@ -15,7 +15,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .backup import MAX_BYTES
-from .cards import Invalid, check, check_recipes
+from .cards import Invalid, check
+from .game import Game
 from .host import FEE, Host
 from .lan import Coop, addresses
 from .session import initial, load, request, state, storage
@@ -57,11 +58,11 @@ class Storage:
                     check(self.host.enabled, "noHost")
                     check(self.host.info(spent)["tokens"] >= FEE, "noToken")
                     candidate = self.host.generate(cmd.get("prompt"), cmd.get("target"))
-                    if candidate["target"] == "forge":
+                    if candidate["target"] in ("forge", "freighter"):
                         latest = load(
                             db.execute("SELECT book FROM session WHERE id=1").fetchone()[0]
                         )
-                        check_recipes(candidate, latest["saves"][latest["slot"]]["blueprints"])
+                        Game(latest["saves"][latest["slot"]]).check_card_context(candidate)
                     check(
                         db.execute(
                             "UPDATE session SET spent=spent+? WHERE id=1 AND spent+?<=?",

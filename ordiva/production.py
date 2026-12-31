@@ -3,17 +3,15 @@
 from .cards import check
 from .world import (
     BLUEPRINTS,
-    CAPACITY,
     CARRIERS,
     CHIP_BATCH,
-    CHIP_LIMIT,
     DEPLOY_REACH,
     HOLD,
     LOADS,
     PRICES,
     PRODUCERS,
     REPAIR_HP,
-    STOCK_LIMIT,
+    STORAGE_LIMITS,
     TIMES,
     WEIGHTS,
     dist,
@@ -25,16 +23,25 @@ def weight(cargo):
     return sum(WEIGHTS[k] * v for k, v in cargo.items())
 
 
-def transfer(ship, room, preset=None):
+def storage_space(room, resource):
+    reserved = CHIP_BATCH if resource == "chips" and room["chipTicks"] else 0
+    return max(0, STORAGE_LIMITS[resource] - reserved - room[resource])
+
+
+def transfer(ship, room, preset=None, *, resource=None, quantity=None):
     """Physical loading at a dock, with no remote transfer or invisible overdraft."""
     check(ship["kind"] in CARRIERS, "wrongKind")
     check(dist(pos(ship), pos(room)) <= DEPLOY_REACH, "nearBase")
     cargo = ship["freight"]
     moved = {}
-    if preset is not None:
-        check(type(preset) is str and preset in LOADS, "badLoad")
+    if preset is not None or quantity is not None:
+        if preset is not None:
+            check(type(preset) is str and preset in LOADS, "badLoad")
+            manifest = LOADS[preset]
+        else:
+            manifest = {resource: quantity}
         free = HOLD - weight(cargo)
-        for key, target in LOADS[preset].items():
+        for key, target in manifest.items():
             n = min(room[key], target - cargo.get(key, 0), free // WEIGHTS[key])
             if n > 0:
                 moved[key] = n
@@ -44,12 +51,10 @@ def transfer(ship, room, preset=None):
             room[k] -= n
             cargo[k] = cargo.get(k, 0) + n
     else:
-        limits = {
-            "credit": CAPACITY,
-            "chips": CHIP_LIMIT - (CHIP_BATCH if room["chipTicks"] else 0),
-        }
         for k, amount in cargo.items():
-            n = min(amount, limits.get(k, STOCK_LIMIT) - room[k])
+            if resource is not None and k != resource:
+                continue
+            n = min(amount, storage_space(room, k))
             if n > 0:
                 moved[k] = n
         check(moved, "noUnload")
@@ -59,6 +64,16 @@ def transfer(ship, room, preset=None):
             if not cargo[k]:
                 del cargo[k]
     return moved
+
+
+def dock_tiles(room):
+    x, y = pos(room)
+    return {
+        (x + i, y + j)
+        for i in range(-DEPLOY_REACH, DEPLOY_REACH + 1)
+        for j in range(-DEPLOY_REACH, DEPLOY_REACH + 1)
+        if 0 < abs(i) + abs(j) <= DEPLOY_REACH
+    }
 
 
 def producer(sim, room, kind, point, selected):
