@@ -66,7 +66,9 @@ const roomLabel = (r: Room) => (r.enemy ? 'enemyBase' : r.core ? 'core' : 'site'
 
 export function Worlds({
   start,
+  next = false,
 }: {
+  next?: boolean
   start: (
     slot: number,
     mode?: Mode,
@@ -98,10 +100,13 @@ export function Worlds({
       notify(t('badSave'), true)
     }
   }
-  const [chosen, choose] = useState<number>()
+  const [chosen, choose] = useState<number | undefined>(() => {
+    const empty = d.slots.findIndex((s) => !s)
+    return next && empty >= 0 ? empty : undefined
+  })
   const [size, setSize] = useState(d.rules.size)
   const [difficulty, chooseDifficulty] = useState('normal')
-  const [mode, setMode] = useState<Mode>('tutorial')
+  const [mode, setMode] = useState<Mode>(next ? 'frontier' : 'tutorial')
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 1000000))
   const [confirmed, confirm] = useState(false)
   const battle = mode === 'rival' || mode === 'duel'
@@ -110,6 +115,7 @@ export function Worlds({
     <Modal title={t('worlds')} icon={PanelLeft}>
       {chosen === undefined ? (
         <div className="stack">
+          {next && <p className="subpanel">{t('nextSlot')}</p>}
           {!standalone && <Coop />}
           {d.slots.map((s, i) => (
             <div className="row saveRow" key={i}>
@@ -416,10 +422,24 @@ export function Settings({
 }
 
 export function Help() {
-  const { t } = useUI()
+  const { t, d } = useUI()
   return (
     <Modal title={t('help')} icon={BookOpenText}>
       <div className="stack">
+        {d.world.mode === 'frontier' && (
+          <section className="subpanel stack tight">
+            <h3>{t('frontierGuide')}</h3>
+            <p>{t('frontierGoal')}</p>
+            {d.rules.frontierLessons.map((step, i) => (
+              <div key={step}>
+                <b>
+                  {i + 1} · {t('goal_' + step)}
+                </b>
+                <p>{t('guide_' + step, d.rules.signal)}</p>
+              </div>
+            ))}
+          </section>
+        )}
         {[
           ['controls', 'helpControl'],
           ['economy', 'helpEconomy'],
@@ -821,7 +841,7 @@ export function LayersDialog({ layer, setLayer }: { layer: string; setLayer: (s:
   )
 }
 
-export function Outcome({ reset }: { reset: () => void }) {
+export function Outcome({ reset, next }: { reset: () => void; next: () => void }) {
   const {
     d: { world: g, lan },
     t,
@@ -847,9 +867,15 @@ export function Outcome({ reset }: { reset: () => void }) {
           <p>{t(g.mode === 'duel' ? 'duelGuest' : 'guestInfo')}</p>
         ) : (
           <>
+            {won && g.mode === 'tutorial' && (
+              <button className="primary" onClick={next}>
+                {t('nextTutorial')}
+                <ArrowRight size={17} />
+              </button>
+            )}
             {won && !g.capital && (
               <button
-                className="primary"
+                className={g.mode === 'tutorial' ? 'soft' : 'primary'}
                 onClick={async () => {
                   if (await send({ op: 'resume' })) close()
                 }}

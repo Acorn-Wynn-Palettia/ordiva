@@ -8,7 +8,7 @@ from ordiva.backup import export_save, restore_save
 from ordiva.cards import Invalid
 from ordiva.game import Game
 from ordiva.session import initial, load, player_view, request
-from ordiva.world import CHIP_LIMIT, CHIP_TIME, TIMES, fresh, pos, sight
+from ordiva.world import CHIP_LIMIT, CHIP_TIME, TIMES, WORLD_VERSION, fresh, pos, sight
 
 
 class ColonyTest(unittest.TestCase):
@@ -243,6 +243,8 @@ class PortableIndustry(unittest.TestCase):
             b["schema"] = 1
             g["version"] = 2 if battle else 1
             del g["size"], g["inbound"]
+            if mode == "frontier":
+                del g["automation"]
             if mode == "rival":
                 del g["difficulty"], g["opponent"]["strategy"]
             g["chips"] = 27  # Old stocks above the new ceiling remain spendable.
@@ -258,7 +260,7 @@ class PortableIndustry(unittest.TestCase):
             local = load(json.dumps(b))
             self.assertEqual(load(json.dumps(local)), local)
             for w in (found, local["saves"]["0"]):
-                self.assertEqual(w["version"], 4)
+                self.assertEqual(w["version"], WORLD_VERSION)
                 self.assertNotIn("chips", w)
                 start = "-1,0" if battle else "0,0"
                 self.assertEqual(w["rooms"][start]["chips"], 27)

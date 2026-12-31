@@ -32,7 +32,9 @@ from .world import (
     CHIP_TIME,
     DEPLOY_REACH,
     DIFFICULTIES,
+    FRONTIER_LESSONS,
     FULL,
+    GUIDES,
     HALF,
     HOLD,
     LAYERS,
@@ -91,6 +93,7 @@ RULES = {
     "loads": LOADS,
     "deployReach": DEPLOY_REACH,
     "lessons": LESSONS,
+    "frontierLessons": FRONTIER_LESSONS,
     "fuel": FULL,
     "presets": list(PRESETS),
     "size": SIZE,
@@ -508,7 +511,7 @@ class Game:
         elif op == "build":
             return self.build(cmd)
         elif op == "lesson":
-            check(self.g["mode"] == "tutorial" and self.g["lesson"] < len(LESSONS))
+            check(self.g["lesson"] < len(GUIDES.get(self.g["mode"], ())))
             self.g["lesson"] += 1
         elif op == "wave":
             check(self.g["mode"] == "peaceful" or self.g["state"] == "endless")
@@ -1051,6 +1054,8 @@ class Game:
         if self.rid(pos(ship)) == dock["id"] and dist(pos(ship), pos(dock)) <= DEPLOY_REACH:
             if carrying:
                 production.transfer(ship, dock, resource=material)
+                if self.g["mode"] == "frontier":
+                    self.g["automation"]["haul"] = True
                 ship.update(status="unloadedCargo", path=[])
                 return
             space = production.storage_space(destination, material)
@@ -1170,6 +1175,8 @@ class Game:
             self.haul(u, room, row["route"])
         elif op == "train":
             production.train(self, u, row["equip"])
+            if self.g["mode"] == "frontier":
+                self.g["automation"]["train"] = True
         elif op in ("smelt", "make") and not u["cool"]:
             self.craft(op, room, row.get("recipe"), hops=self.net.hops(pos(u), u["home"]))
             u.update(cool=6, status=op)
@@ -1205,9 +1212,23 @@ class Game:
                 "beacon" in kinds,
                 bool(won),
             ]
-            while g["lesson"] < len(LESSONS) and flags[g["lesson"]]:
-                g["lesson"] += 1
-        if won and g["mode"] != "peaceful" and g["state"] == "playing":
+        elif g["mode"] == "frontier":
+            # Guidance never participates in settlement, construction or victory checks.
+            reached = enough or any(
+                r is not base and pos(r) in self.net.cover for r in g["rooms"].values()
+            )
+            flags = [
+                g["stats"]["income"] > 0 and g["stats"]["timber"] > 0,
+                "beacon" in kinds and reached,
+                enough,
+                g["automation"]["train"],
+                g["automation"]["haul"],
+            ]
+        else:
+            return
+        while g["lesson"] < len(flags) and flags[g["lesson"]]:
+            g["lesson"] += 1
+        if won and g["state"] == "playing":
             g["state"] = "won"
             self.event("won")
 

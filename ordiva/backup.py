@@ -17,8 +17,8 @@ from .world import (
     CHIP_TIME,
     DEPLOY_REACH,
     FULL,
+    GUIDES,
     HOLD,
-    LESSONS,
     MINE,
     MOBILE,
     NODE_MAX,
@@ -269,7 +269,10 @@ def _restore(payload, existing):
         and not (payload["away"] and g["mode"] in ("tutorial", "duel"))
     )
     check(w["state"] in ("playing", "endless", "won", "lost"))
-    check(integer(w["lesson"], 0, len(LESSONS)))
+    check(integer(w["lesson"], 0, len(GUIDES.get(g["mode"], ()))))
+    if g["mode"] == "frontier":
+        check(w["automation"].keys() == g["automation"].keys())
+        check(all(type(value) is bool for value in w["automation"].values()))
     check(w["nextWave"] is None or integer(w["nextWave"], 1, MAX_COUNT))
     check(all(integer(w[k], 0, MAX_COUNT) for k in ("tick", "seq", "wave")))
     if g["mode"] == "rival":

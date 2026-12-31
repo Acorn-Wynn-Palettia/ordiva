@@ -93,7 +93,17 @@ function put(key: string, value: string) {
 const defaultLang: Lang =
   pref('lang') === 'zh' || (!pref('lang') && navigator.language.startsWith('zh')) ? 'zh' : 'en'
 type ModalName =
-  'hotkeys' | 'settings' | 'help' | 'worlds' | 'log' | 'layers' | 'map' | 'lab' | 'cards' | 'outcome'
+  | 'hotkeys'
+  | 'settings'
+  | 'help'
+  | 'worlds'
+  | 'nextWorld'
+  | 'log'
+  | 'layers'
+  | 'map'
+  | 'lab'
+  | 'cards'
+  | 'outcome'
 
 function batchText(results: BatchResult, t: ReturnType<typeof translator>) {
   const lines = [t('equippedCount', results.applied)]
@@ -680,6 +690,7 @@ function App() {
     ),
     help: <Help />,
     worlds: <Worlds start={start} />,
+    nextWorld: <Worlds start={start} next />,
     log: <Log jump={jump} />,
     lab: <Lab room={room} automate={(forge, recipe) => openCards(forge, 0, recipe)} />,
     map: (
@@ -694,7 +705,7 @@ function App() {
     ),
     layers: <LayersDialog layer={layer} setLayer={setLayer} />,
     cards: <CardsDialog unit={cardUnit} port={cardTarget.port} recipe={cardTarget.recipe} />,
-    outcome: <Outcome reset={() => open('worlds')} />,
+    outcome: <Outcome reset={() => open('worlds')} next={() => open('nextWorld')} />,
     settings: (
       <Settings
         shortcuts={
@@ -830,6 +841,7 @@ function App() {
           </div>
         </header>
         <Mission
+          key={d.slot + g.mode}
           playing={playing}
           start={toggleClock}
           open={open}
@@ -1101,8 +1113,11 @@ function Mission({
   } = useUI()
   const [collapsed, set] = useState(false)
   const a = g.lesson
-  const lesson = rules.lessons[a] || 'finished',
-    tutorial = g.mode === 'tutorial'
+  const tutorial = g.mode === 'tutorial'
+  const frontier = g.mode === 'frontier'
+  const steps = frontier ? rules.frontierLessons : tutorial ? rules.lessons : []
+  const guided = a < steps.length && g.state === 'playing'
+  const lesson = steps[a] || 'finished'
   const danger = g.raidActive || Object.values(g.units).some((u) => u.side !== 'me')
   const waiting = g.mode === 'duel' && !lan?.guest && !lan?.joined
   const battle = !!g.capital
@@ -1116,16 +1131,17 @@ function Mission({
   )
   const action =
     tutorial && Object.hasOwn(defaults.basic, task || '') && !made ? (task as ToolName) : undefined
-  const showRun = !playing && (lesson === 'income' || made || lesson === 'alloy' || lesson === 'battle')
+  const showRun =
+    !playing && (!tutorial || lesson === 'income' || made || lesson === 'alloy' || lesson === 'battle')
   const free = g.mode === 'peaceful' || end
   return (
     <div className={'mission surface ' + (collapsed ? 'collapsed' : '')}>
       <button className="questLine" aria-expanded={!collapsed} onClick={() => set(!collapsed)}>
-        {tutorial ? <Compass size={18} /> : <MountainSnow size={18} />}
-        <span>{t(tutorial ? 'guide' : 'quests')}</span>
+        {tutorial || guided ? <Compass size={18} /> : <MountainSnow size={18} />}
+        <span>{t(tutorial ? 'guide' : guided ? 'frontierGuide' : 'quests')}</span>
         <b>
-          {tutorial
-            ? Math.min(a + 1, rules.lessons.length) + ' / ' + rules.lessons.length
+          {tutorial || guided
+            ? Math.min(a + 1, steps.length) + ' / ' + steps.length
             : free || battle
               ? t('tick', g.tick)
               : wave}
@@ -1134,9 +1150,9 @@ function Mission({
       </button>
       {!collapsed && (
         <div className="missionBody">
-          {tutorial && !end && (
+          {guided && (
             <div className="progress">
-              {rules.lessons.map((k, i) => (
+              {steps.map((k, i) => (
                 <span key={k} className={i < a ? 'done' : i === a ? 'active' : ''} />
               ))}
             </div>
@@ -1146,7 +1162,7 @@ function Mission({
               ? t(battle && g.state === 'won' ? 'battleWon' : g.state)
               : end
                 ? t('endless')
-                : tutorial
+                : tutorial || guided
                   ? t('goal_' + lesson)
                   : t(g.mode)}
           </h2>
@@ -1164,13 +1180,14 @@ function Mission({
                       : 'endLost'
                     : end
                       ? 'freeGoal'
-                      : tutorial
+                      : tutorial || guided
                         ? 'guide_' + lesson
-                        : !hasWorker
-                          ? 'firstWorker'
-                          : free
-                            ? 'freeGoal'
-                            : 'expandGoal'
+                        : frontier
+                          ? 'expandGoal'
+                          : !hasWorker
+                            ? 'firstWorker'
+                            : 'freeGoal',
+                  rules.signal
                 )}
           </p>
           {!end && tutorial && lesson === 'alloy' && (
@@ -1179,9 +1196,10 @@ function Mission({
               {g.stats.forged} / 3
             </span>
           )}
-          {!tutorial && g.mode === 'frontier' && (
+          {frontier && !end && (
             <small>
               {t('baseCount')} {Object.values(g.rooms).filter((v) => v.core).length} / 2
+              {guided && ' · ' + wave}
             </small>
           )}
           <div className="row questActions">
@@ -1221,7 +1239,7 @@ function Mission({
                 {tutorial && lesson === 'battle' ? wave : t('tick', g.tick)}
               </span>
             )}
-            {!end && tutorial && a < rules.lessons.length && !finished && (
+            {guided && !lan?.guest && (
               <button className="skip" onClick={() => send({ op: 'lesson' })}>
                 {t('skip')}
                 <ChevronRight size={14} />

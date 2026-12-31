@@ -8,12 +8,17 @@ const words: Record<string, [string, string]> = {
   frontier: ['Frontier', '拓荒群岛'],
   peaceful: ['Free build', '自由建造'],
   tutorialDesc: [
-    'Learn the supply chain. Light a beacon and survive three waves.',
-    '学习采运与制造，点亮信标并守住三波进攻。',
+    'Tutorial 1 · Learn the supply chain, light a beacon and survive three waves.',
+    '教程一 · 基础入门。学习采运与制造，点亮信标并守住三波进攻。',
   ],
   frontierDesc: [
-    'Nine rooms. Set your own cards, settle a second island and keep a beacon through four waves.',
-    '九个相连房间。自行配卡、建立第二座基地，在四波进攻后保有起始岛的信标。',
+    'Tutorial 2 · Expand across nine islands, train rangers and run freight. Optional guidance. Hold two bases and a home beacon through four waves.',
+    '教程二 · 九岛拓荒、自动造兵与物流，引导可跳过。抵御四波进攻，保有两座基地和主岛信标。',
+  ],
+  nextTutorial: ['Next tutorial · Frontier', '下一课 · 拓荒群岛'],
+  nextSlot: [
+    'Choose a slot for Frontier. Replacing a save requires confirmation.',
+    '为拓荒群岛选择存档位。覆盖已有存档需另行确认。',
   ],
   peacefulDesc: [
     'Build across nine rooms at your pace. Summon raiders when ready.',
@@ -171,8 +176,8 @@ const words: Record<string, [string, string]> = {
     '访客已加入。如需更换访客，请关闭并重新开房。',
   ],
   lanWorld: [
-    'Open any active world outside the tutorial to host a game.',
-    '请在教程以外的进行中世界开房。',
+    'Open any active world except First light to host a game.',
+    '请在晨光岛以外的进行中世界开房。',
   ],
   lanLocked: ['Stop hosting before making this change.', '请先关闭房间，再进行此操作。'],
   lanAddress: [
@@ -702,6 +707,36 @@ const words: Record<string, [string, string]> = {
   wave: ['Wave {0} / {1}', '攻势 {0} / {1}'],
   incoming: ['Raid in progress', '战斗中'],
   summon: ['Call a wave', '召来一波敌人'],
+  frontierGuide: ['Frontier guide', '拓荒指南'],
+  frontierGoal: [
+    'Play in any order or skip a tip. To win, clear four waves with your home base, a beacon on its island and at least one other base intact.',
+    '可按自己的顺序探索，也可跳过引导。清除四波敌人时保有主基地、主岛信标和至少一座分基地，即可获胜。',
+  ],
+  goal_supply: ['Supply both stocks', '让两种物资入库'],
+  guide_supply: [
+    'Fit haulers with Miner and Forester cards. Bring in credits and timber. Set up a sentry before the first raid.',
+    '给采运机分别配上采晶和伐木卡，运回晶币和木材。首波来袭前记得布防。',
+  ],
+  goal_bridge: ['Reach another flag', '把网络接到邻岛旗标'],
+  guide_bridge: [
+    'Refine alloy. Build a home beacon, then relay up to {0} steps at a time to a flag. Cross borders but leave the flag free.',
+    '用熔炉炼合金，主岛建信标，再向邻岛旗标逐段中继，每跳最多 {0} 步。信标可跨界建造，别占住旗标。',
+  ],
+  goal_settle: ['Found a second base', '建立第二座基地'],
+  guide_settle: [
+    'Load a colonizer by the base. Check its cargo, send it to the flag on the world map and choose Settle island on arrival.',
+    '在基地旁给殖民机装货，核对建站物资。选中它，在世界地图派往旗标，到达后点「建立基地」。',
+  ],
+  goal_recruit: ['Queue a ranger by card', '让兵营自动下单'],
+  guide_recruit: [
+    'Fit a barracks with Ranger reserve. It starts training below the target. If you already have a ranger, raise the target on a copy.',
+    '给兵营装上「巡卫补员」。少于目标数时自动生产巡卫机。已有巡卫机时，可编辑副本提高目标。',
+  ],
+  goal_deliver: ['Deliver by card', '自动运抵一批物资'],
+  guide_deliver: [
+    'Build a freighter near a foundry. Set up automatic freight, choose both bases and cargo, then save and install. Keep the route linked.',
+    '在熔炉旁造运输机，点「配置自动物流」。选起点、终点、物资和保留量，保存并装卡。保持沿途联网，等它卸货。',
+  ],
   firstWorker: [
     'Build a hauler and select its card before placing it.',
     '建造采运机，在放置前自行选择决策卡。',

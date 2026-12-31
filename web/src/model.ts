@@ -127,6 +127,7 @@ export type Rules = {
   loads: Record<string, Record<string, number>>
   deployReach: number
   lessons: string[]
+  frontierLessons: string[]
   fuel: number
   presets: string[]
   size: number

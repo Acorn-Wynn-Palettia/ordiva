@@ -22,7 +22,7 @@ CHIP_BATCH = 2
 CHIP_TIME = 24
 CHIP_TARGET = 4
 CHIP_RESERVE = {"credit": 100, "wood": 2}
-WORLD_VERSION = 4
+WORLD_VERSION = 5
 NODE_MAX = {"crystal": 192, "tree": 12}
 # Construction costs include the mobile's starting wallet. Data is shared
 # with React in the rules response, so changing a price changes its tooltip.
@@ -89,6 +89,8 @@ BATTLES = ("duel", "rival")
 CAPITALS = {"me": "-1,0", "opponent": "1,0"}
 MODES = ("tutorial", "frontier", "peaceful", *BATTLES)
 LESSONS = ("income", "timber", "tower", "forge", "alloy", "beacon", "battle")
+FRONTIER_LESSONS = ("supply", "bridge", "settle", "recruit", "deliver")
+GUIDES = {"tutorial": LESSONS, "frontier": FRONTIER_LESSONS}
 
 
 def account(g, side):
@@ -372,14 +374,8 @@ def mark_nests(g):
         rocks.remove(lair)
 
 
-def upgrade_world(g):
+def _upgrade_production(g):
     """Existing units are fully commissioned. Never bill an old save twice."""
-    version = g["version"]
-    check(integer(version, 1, WORLD_VERSION), "version")
-    if version == WORLD_VERSION:
-        return
-    if version < 3:
-        _upgrade_inventory(g)
     check("size" not in g, "version")
     check("inbound" not in g, "version")
     g["inbound"] = []
@@ -410,7 +406,25 @@ def upgrade_world(g):
             and not g["rooms"][unit["home"]]["core"]
         ):
             unit.update(home="0,0", order={"action": "home"}, gather=None)
-    g["version"] = WORLD_VERSION
+    g["version"] = 4
+
+
+def _add_guide(g):
+    if g["mode"] == "frontier":
+        # Remember real card actions even if the player does them before the prompt.
+        check("automation" not in g, "version")
+        g["automation"] = {"train": False, "haul": False}
+
+
+def upgrade_world(g):
+    check(integer(g["version"], 1, WORLD_VERSION), "version")
+    if g["version"] < 3:
+        _upgrade_inventory(g)
+    if g["version"] < 4:
+        _upgrade_production(g)
+    if g["version"] < 5:
+        _add_guide(g)
+        g["version"] = 5
 
 
 def strategy():
@@ -448,6 +462,7 @@ def fresh(mode="tutorial", seed=1, library=None, *, size=SIZE, difficulty="norma
         "stats": {"income": 0, "timber": 0, "kills": 0, "forged": 0, "spent": 0},
         "library": {**PRESETS, **(library or {})},
     }
+    _add_guide(g)
     for rx in range(-span, span + 1):
         for ry in range(-span, span + 1):
             cx, cy = rx * size, ry * size

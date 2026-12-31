@@ -232,6 +232,12 @@ def run(url, out, full, headless, *, desktop=None):
         expect(loc("dialog .outcome h2")).to_have_text("Beacon online", timeout=90000)
         expect(loc(".outcome .stats b").last).to_have_text("6")
         shot("won")
+        click("Next tutorial · Frontier")
+        expect(loc(".choice[aria-pressed=true]")).to_contain_text("Tutorial 2")
+        expect(loc("dialog input[type=checkbox]")).to_have_count(0)
+        expect(p.get_by_role("button", name="Start a new world")).to_be_enabled()
+        p.keyboard.press("Escape")
+        click("Expedition report")
         click("Keep building")
         # Reload only after the saved command has returned. The tick itself
         # does not change when the campaign switches from won to endless.

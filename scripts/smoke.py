@@ -145,7 +145,9 @@ def run():
             )
             if args.browser == "full":
                 from battle_test import run as battle_test
+                from frontier_test import run as frontier_test
 
+                frontier_test(webpage.as_uri(), ROOT / "out" / "browser")
                 battle_test(webpage.as_uri(), desktop=False)
             return
         exe = directory / ("Ordiva.exe" if sys.platform == "win32" else "Ordiva")
@@ -173,7 +175,10 @@ def run():
                 )
             if args.browser == "full":
                 from battle_test import run as battle_test
+                from frontier_test import run as frontier_test
 
+                with launcher(exe, base / "frontier") as url:
+                    frontier_test(url, ROOT / "out" / "browser")
                 check_guest_tls(exe, base)
                 with launcher(exe, base / "battle") as url:
                     battle_test(url, desktop=True)
