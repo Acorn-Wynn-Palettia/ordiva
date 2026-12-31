@@ -1074,7 +1074,7 @@ function App() {
                             <b>
                               {t(k)} · {t('duration', d.rules.times[kind])}
                             </b>
-                            <span>{t(k + 'Desc')}</span>
+                            <span>{t(k + 'Desc', price.range ?? 0, d.rules.prices.shot.credit)}</span>
                             <Cost
                               price={price}
                               card={g.mode === 'tutorial' && !!d.rules.defaults[kind]}

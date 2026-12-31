@@ -1025,7 +1025,7 @@ export function Inspector({
           <p>
             {own && u.online && u.kind === 'tower'
               ? t('towerCost', d.rules.plans.tower.range!, charge(prices.shot.credit))
-              : t(tile?.nest ? 'lairDesc' : label + 'Desc')}
+              : t(tile?.nest ? 'lairDesc' : label + 'Desc', plan?.range ?? 0, prices.shot.credit)}
           </p>
         )}
         <div className="row meta">

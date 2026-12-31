@@ -78,8 +78,8 @@ const words: Record<string, [string, string]> = {
   ],
   assaultBase: ['Assault {0}', '进攻 {0}'],
   assaultHelp: [
-    'Attack the target tile and hold. Pursue or Defend on an active card also engages along the route. Low funds trigger return.',
-    '攻击指定地格并驻守。自动卡命中追击或守卫时也会沿途接敌。行动金不足时返航。',
+    'Attack the target tile and hold. Enemy walls intercept shots. Pursue or Defend on an active card engages along the route. Low funds trigger return.',
+    '攻击指定地格并驻守。敌墙会拦截射击。自动卡命中追击或守卫时也会沿途接敌。行动金不足时返航。',
   ],
   spotted: ['Hostiles in sight', '发现敌方目标'],
   awaitGuest: [
@@ -522,20 +522,20 @@ const words: Record<string, [string, string]> = {
     '从晶簇采集晶币，运回基地入库。',
   ],
   towerDesc: [
-    'Fires at enemies within 4 tiles. Each shot costs 2 credits plus relay fees.',
-    '攻击 4 格内的敌人，每发 2 晶币，经中继另计损耗。',
+    'Fires at enemies within {0} tiles. Each shot costs {1} credits plus relay fees.',
+    '攻击 {0} 格内的敌人，每发 {1} 晶币，经中继另计损耗。',
   ],
   towerCost: [
     'Fires within {0} tiles. Each shot costs {1} credits on this route.',
     '攻击 {0} 格内的敌人，按当前线路每发消耗 {1} 晶币。',
   ],
   wallDesc: [
-    'Absorbs damage and redirects raiders. Keep docks clear.',
-    '吸收伤害，改变敌方路线。记得保留卸货通道。',
+    'Once built, blocks enemy fire. Allies can shoot through it. Keep docks clear.',
+    '建成后拦截敌方火力，友军可隔墙还击。记得保留卸货通道。',
   ],
   guardDesc: [
-    'Mobile defender and scout. Send it to survey another room.',
-    '可移动的防卫和侦察单位，可派往邻岛勘测。',
+    'Mobile defender and scout. Fires within {0} tiles.',
+    '可移动的防卫和侦察单位，射程 {0} 格。',
   ],
   beaconDesc: [
     'Extends management by 8 steps. Chain beacons to reach farther. Sight reaches 10 steps. Starts raids in First light.',

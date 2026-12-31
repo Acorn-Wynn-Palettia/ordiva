@@ -112,6 +112,9 @@ export function promptFor(d: Data, target: Kind, goal: string, t: T, lang: Lang,
         ? '仅 do="train" 的行必须加 equip，取 null（不装卡）、"patrol" 或 "escort"。lowGuards 统计所属基地的巡卫机，包含在制。每次建造一台，按正常成本计费，预装另耗芯片。'
         : '',
       target === 'freighter' ? routePrompt(d, lang) : '',
+      target === 'tower' || target === 'guard'
+        ? `射程 ${rules.plans[target].range} 格，按横纵步数之和计算。敌方已建成的墙体会拦截火力，友军可隔墙射击。`
+        : '',
       'when 可选项（库存指所属基地，视野指本机）',
       when,
       'do 可选项',
@@ -147,6 +150,9 @@ export function promptFor(d: Data, target: Kind, goal: string, t: T, lang: Lang,
       ? 'Only a do="train" row requires equip: null (no card), "patrol" or "escort". lowGuards counts home rangers, including those in production. Each job pays normal costs plus chips for any starter card.'
       : '',
     target === 'freighter' ? routePrompt(d, lang) : '',
+    target === 'tower' || target === 'guard'
+      ? `Firing range is ${rules.plans[target].range} tiles counting horizontal plus vertical steps. Completed enemy walls intercept fire. Allies can fire through their own walls.`
+      : '',
     'Allowed when (stock means the home base, sight is this machine’s own)',
     when,
     'Allowed do',

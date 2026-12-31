@@ -156,3 +156,50 @@ class WallCover(unittest.TestCase):
         self.assertIsNone(wall["job"])
         self.assertEqual(gun["hp"], 83)
         self.assertLess(wall["hp"], BLUEPRINTS["wall"]["hp"])
+
+
+class TowerRange(unittest.TestCase):
+    def setUp(self):
+        self.s = Game(fresh("duel", 5))
+        for x in (8, 1, -6):
+            self.s.other.add("beacon", (x, -1), "1,0")
+        self.tower = self.s.add("tower", (-13, 0), "-1,0", "sentry")
+        self.home = self.s.room("-1,0")
+
+    def test_sentry_sees_six_but_only_fires_within_five(self):
+        s = self.s
+        credits = self.home["credit"]
+        guard = s.other.add("guard", (-7, 0), "1,0")
+        self.assertIn(guard, s.decision(self.tower, self.home)[1])
+        with self.assertRaisesRegex(Invalid, "tooFar"):
+            s.run(dict(op="attack", id=self.tower["id"], target=guard["id"]))
+        s.advance(1)
+        self.assertEqual((guard["hp"], self.home["credit"], self.tower["cool"]), (75, credits, 0))
+        s.remove(guard)
+        guard = s.other.add("guard", (-8, 0), "1,0")
+        s.advance(1)
+        self.assertEqual((guard["hp"], credits - self.home["credit"]), (59, 2))
+        s.advance(1)
+        self.assertEqual((guard["hp"], credits - self.home["credit"]), (59, 2))
+        s.advance(1)
+        self.assertEqual((guard["hp"], credits - self.home["credit"]), (43, 4))
+
+    def test_five_tile_shot_passes_own_wall_but_stops_at_opposing_wall(self):
+        s = self.s
+        friendly = s.add("wall", (-12, 0), "-1,0")
+        enemy = s.other.add("wall", (-10, 0), "1,0")
+        guard = s.other.add("guard", (-8, 0), "1,0")
+        s.run(dict(op="attack", id=self.tower["id"], target=guard["id"]))
+        self.assertEqual((friendly["hp"], enemy["hp"], guard["hp"]), (115, 99, 75))
+        self.assertEqual(s.g["effects"][-1]["to"], pos(enemy))
+
+    def test_ranger_still_needs_to_close_to_three(self):
+        s = self.s
+        guard = s.other.add("guard", (-9, 0), "1,0")
+        with self.assertRaisesRegex(Invalid, "tooFar"):
+            s.other.run(dict(op="attack", id=guard["id"], target=self.tower["id"]))
+        s.other.run(dict(op="order", id=guard["id"], action="assault", x=-13, y=0))
+        s.advance(1)
+        self.assertEqual((pos(guard), self.tower["hp"]), ((-10, 0), 95))
+        s.advance(1)
+        self.assertEqual(self.tower["hp"], 83)

@@ -431,7 +431,21 @@ class ConflictTest(unittest.TestCase):
                     if u and not u["job"] and u["hp"] + 16 <= BLUEPRINTS[u["kind"]]["hp"]:
                         cmd("repair", id=uid)
                         break
-            goal = (7, 0) if tick < 264 else pos(east)
+            goal = (7, 0)
+            if tick >= 264:
+                # Once the forward relay is online, focus any visible sentry
+                # covering the approach before committing to the capital.
+                goal = next(
+                    (
+                        pos(v)
+                        for v in player_view(g)["units"].values()
+                        if v["side"] == "enemy"
+                        and v["kind"] == "tower"
+                        and room_id(*pos(v)) == east["id"]
+                        and pos(v) in sim.net.cover
+                    ),
+                    pos(east),
+                )
             for u in sim.units.values():
                 if u["side"] != "me" or u["kind"] != "guard" or u["job"]:
                     continue

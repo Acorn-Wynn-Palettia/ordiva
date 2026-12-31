@@ -28,7 +28,7 @@ NODE_MAX = {"crystal": 192, "tree": 12}
 # with React in the rules response, so changing a price changes its tooltip.
 BLUEPRINTS = {
     "worker": {"credit": 68, "hp": 35, "sight": 6},
-    "tower": {"credit": 65, "wood": 2, "hp": 95, "sight": 6, "range": 4},
+    "tower": {"credit": 65, "wood": 2, "hp": 95, "sight": 6, "range": 5},
     "forge": {"credit": 45, "wood": 2, "hp": 85, "sight": 4},
     "wall": {"credit": 12, "wood": 1, "hp": 115, "sight": 1},
     "guard": {"credit": 98, "wood": 2, "hp": 75, "sight": 8, "range": 3},
