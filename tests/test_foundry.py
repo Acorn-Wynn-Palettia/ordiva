@@ -4,7 +4,7 @@ from copy import deepcopy
 
 from ordiva.cards import Invalid, parse
 from ordiva.game import Game
-from ordiva.world import fresh
+from ordiva.world import TIMES, fresh
 
 GLASS = {
     "name": "Keep glass",
@@ -24,6 +24,7 @@ class FoundryTest(unittest.TestCase):
         self.room = self.g["rooms"]["0,0"]
         self.room.update(wood=10, alloy=3)
         self.forge = self.sim.run(dict(op="build", x=1, y=0, kind="forge"))
+        self.sim.advance(TIMES["forge"])
         self.sim.run(dict(op="recipe", room="0,0", name="日光玻璃", value=14, credit=10, wood=1))
 
     def install(self, card=GLASS, slot=0):

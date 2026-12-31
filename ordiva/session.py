@@ -8,6 +8,7 @@ from .backup import export_save, restore_save
 from .cards import PRESETS, check, integer
 from .game import RULES, Game
 from .network import Network
+from .production import job_active
 from .world import (
     BATTLES,
     HALF,
@@ -28,7 +29,7 @@ AWAY_MAX = 300
 def initial():
     g = fresh(seed=3)
     return {
-        "schema": 2,
+        "schema": 3,
         "rev": 0,
         "slot": "0",
         "saves": {"0": g},
@@ -40,10 +41,10 @@ def initial():
 
 def load(serialized):
     book = json.loads(serialized) if serialized else initial()
-    check(integer(book["schema"], 1, 2), "version")
+    check(integer(book["schema"], 1, 3), "version")
     for g in book["saves"].values():
         upgrade_world(g)
-    book["schema"] = 2
+    book["schema"] = 3
     return book
 
 
@@ -96,6 +97,7 @@ def _visible(g, side):
                 "chipTicks": 0,
                 "autoChips": False,
                 "custom": {},
+                "repair": None,
                 "core": core["id"] if visible else None,
                 "enemy": visible or rid == view["enemyCapital"],
             }
@@ -124,7 +126,9 @@ def player_view(g, side="me"):
     net = Network(g, side)
     view["network"] = net.nodes
     view["units"] = {
-        uid: {**u, "online": net.live(u)} if u["side"] == "me" else u
+        uid: {**u, "online": job_active(net, g["units"], u) if u["job"] else net.live(u)}
+        if u["side"] == "me"
+        else u
         for uid, u in view["units"].items()
     }
     return view

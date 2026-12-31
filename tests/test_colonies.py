@@ -237,14 +237,16 @@ class PortableIndustry(unittest.TestCase):
             if battle:
                 g["opponent"]["chips"] = 11
             for r in g["rooms"].values():
-                for k in ("chips", "chipTicks", "autoChips"):
+                for k in ("chips", "chipTicks", "autoChips", "repair"):
                     del r[k]
+            for unit in g["units"].values():
+                del unit["job"], unit["freight"]
             old = export_save(b, "0")
             found, _, _ = restore_save(old, {})
             local = load(json.dumps(b))
             self.assertEqual(load(json.dumps(local)), local)
             for w in (found, local["saves"]["0"]):
-                self.assertEqual(w["version"], 3)
+                self.assertEqual(w["version"], 4)
                 self.assertNotIn("chips", w)
                 start = "-1,0" if battle else "0,0"
                 self.assertEqual(w["rooms"][start]["chips"], 27)

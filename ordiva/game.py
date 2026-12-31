@@ -2,7 +2,7 @@
 
 from copy import copy
 
-from . import rival
+from . import production, rival
 from .cards import (
     COMMON,
     DEFAULT_CARD,
@@ -24,6 +24,7 @@ from .world import (
     BATTLES,
     BLUEPRINTS,
     CAPACITY,
+    CARRIERS,
     CHIP_BATCH,
     CHIP_LIMIT,
     CHIP_RESERVE,
@@ -32,15 +33,21 @@ from .world import (
     DEPLOY_REACH,
     FULL,
     HALF,
+    HOLD,
     LAYERS,
     LESSONS,
+    LOADS,
     MINE,
     MOBILE,
     NODE_MAX,
-    OUTPOST_CHIPS,
     PRICES,
+    PRODUCERS,
+    REPAIR_HP,
+    REPAIR_TIME,
     SIZE,
     STOCK_LIMIT,
+    TIMES,
+    WEIGHTS,
     WILD,
     WOOD,
     account,
@@ -69,7 +76,13 @@ RULES = {
     "chipTime": CHIP_TIME,
     "chipTarget": CHIP_TARGET,
     "chipReserve": CHIP_RESERVE,
-    "outpostChips": OUTPOST_CHIPS,
+    "times": TIMES,
+    "producers": PRODUCERS,
+    "repairTime": REPAIR_TIME,
+    "repairHP": REPAIR_HP,
+    "hold": HOLD,
+    "weights": WEIGHTS,
+    "loads": LOADS,
     "deployReach": DEPLOY_REACH,
     "lessons": LESSONS,
     "fuel": FULL,
@@ -105,7 +118,11 @@ class Game:
         self.at = {pos(u): u for u in self.units.values()}
         self.radius = g["radius"]
         self.blocks = set(self.at) | set(self.tiles)
-        self.fixed = set(self.tiles) | {p for p, u in self.at.items() if u["kind"] not in MOBILE}
+        self.fixed = set(self.tiles) | {
+            p
+            for p, u in self.at.items()
+            if u["kind"] not in MOBILE or (u["job"] and u["job"]["kind"] == "core")
+        }
         self.networks = {}
         self.other = None
         self._bind(side)
@@ -166,6 +183,9 @@ class Game:
         )
         return room
 
+    def rid(self, p):
+        return room_id(*p)
+
     def coords(self, cmd):
         p = pos(cmd) if "x" in cmd and "y" in cmd else (None, None)
         check(all(integer(n, -self.radius, self.radius) for n in p), "outside")
@@ -189,6 +209,13 @@ class Game:
         del self.at[pos(u)]
         self.blocks.remove(pos(u))
         self.fixed.discard(pos(u))
+        # Destroyed producers lose unfinished prepaid work. Completed units are independent.
+        for task in list(self.units.values()):
+            if task["job"] and task["job"]["producer"] == u["id"]:
+                self.remove(task)
+        for r in self.g["rooms"].values():
+            if r["repair"] and r["repair"]["id"] == u["id"]:
+                r["repair"] = None
         if u["kind"] == "core":
             room = self.g["rooms"][u["home"]]
             room.update(
@@ -200,6 +227,7 @@ class Game:
                 chips=0,
                 chipTicks=0,
                 autoChips=False,
+                repair=None,
             )
             side = u["side"]
             home = capital(self.g, side)
@@ -208,9 +236,9 @@ class Game:
             elif self.g["mode"] in BATTLES:
                 # No surviving service may bill the next occupant of this site.
                 for v in list(self.units.values()):
-                    if v["home"] != room["id"] or v["side"] != side:
+                    if v["id"] not in self.units or v["home"] != room["id"] or v["side"] != side:
                         continue
-                    if v["kind"] in MOBILE:
+                    if v["kind"] in MOBILE and not v["job"]:
                         v.update(home=home, order={"action": "home"}, path=[], gather=None)
                     else:
                         self.remove(v)
@@ -231,7 +259,7 @@ class Game:
 
     def build(self, cmd):
         p = self.coords(cmd)
-        rid = room_id(*p)
+        rid = self.rid(p)
         room = self.room(rid)
         kind = cmd.get("kind")
         check(type(kind) is str and kind in BLUEPRINTS and kind not in ("core", *WILD))
@@ -239,6 +267,7 @@ class Game:
         hops = self.net.hops(p, rid)
         check(p not in self.blocks, "occupied")
         self.check_space()
+        source = production.producer(self, room, kind, p, cmd.get("producer"))
         if kind not in MOBILE:
             # Leave a path out of the dock for loaded workers.
             free = [
@@ -259,10 +288,7 @@ class Game:
         if key:
             room["chips"] -= FEE
         u = self.add(kind, p, rid, key)
-        self.fx("build", u)
-        self.event("built", kind, u)
-        if kind == "beacon" and self.g["mode"] == "tutorial" and not self.g["wave"]:
-            self.g["nextWave"] = self.g["tick"] + 28
+        production.commission(u, kind, source["id"])
         return u["id"]
 
     def load_card(self, cmd, u):
@@ -383,10 +409,15 @@ class Game:
         node = self.net.channel(pos(u))
         room = self.room(node["home"])
         check(u["hp"] < max_hp(u), "full")
+        check(
+            not room["repair"]
+            and not any(
+                r["repair"] and r["repair"]["id"] == u["id"] for r in self.g["rooms"].values()
+            ),
+            "repairBusy",
+        )
         pay(self.team, room, delivered(PRICES["repair"], node["hops"]))
-        n = min(40, max_hp(u) - u["hp"])
-        u["hp"] += n
-        self.fx("mend", u, n)
+        room["repair"] = {"id": u["id"], "left": REPAIR_TIME}
 
     def command(self, cmd):
         check(type(cmd) is dict)
@@ -432,8 +463,14 @@ class Game:
             elif op == "mode":
                 check(cmd.get("mode") in ("static", "main") and u["cards"][0], "emptyPort")
                 u.update(mode=cmd["mode"], order=None, path=[], status="ready")
+            elif op in ("loadCargo", "unload"):
+                dock = self.room(cmd.get("room"))
+                check(self.rid(pos(u)) == dock["id"], "nearBase")
+                if op == "loadCargo":
+                    check(type(cmd.get("preset")) is str, "badLoad")
+                return production.transfer(u, dock, cmd["preset"] if op == "loadCargo" else None)
             elif op == "supply":
-                check(u["kind"] in ("worker", "guard"), "wrongKind")
+                check(u["kind"] in MOBILE, "wrongKind")
                 check(u["fuel"] < FULL, "full")
                 n = self.refuel(u, room)
                 check(n > 0, "needCredit")
@@ -471,7 +508,7 @@ class Game:
                 raise Invalid("invalid")
 
     def order(self, cmd, u, room):
-        check(u["kind"] in ("worker", "guard"), "wrongKind")
+        check(u["kind"] in MOBILE, "wrongKind")
         action = cmd.get("action")
         if action == "cancel":
             u.update(order=None, path=[], status="ready")
@@ -515,49 +552,56 @@ class Game:
     def expand(self, cmd):
         room = self.g["rooms"].get(cmd.get("room")) if type(cmd.get("room")) is str else None
         check(room and room["core"] is None, "occupied")
+        ship = self.own(cmd.get("id"))
+        check(ship["kind"] == "colonist", "survey")
+        self.managed(ship)
         site = pos(room)
+        check(dist(pos(ship), site) <= 2, "survey")
+        self.net.hops(site)
         occupant = self.at.get(site)
         check(
             site not in self.tiles
             and (
                 not occupant
-                or (occupant["side"] == self.side and occupant["kind"] in ("guard", "worker"))
+                or (
+                    occupant["side"] == self.side
+                    and occupant["kind"] in MOBILE
+                    and not occupant["job"]
+                )
             ),
             "occupied",
         )
-        guards = [
-            u
-            for u in self.units.values()
-            if u["kind"] == "guard"
-            and u["side"] == self.side
-            and dist(pos(u), site) <= 2
-            and (cmd.get("id") is None or u["id"] == cmd["id"])
-        ]
-        check(guards, "survey")
-        surveyor = min(guards, key=lambda u: dist(pos(u), site))
-        source = self.room(surveyor["home"])
-        if occupant:
-            # The charter includes clearing this one site, never another building.
-            landing = next(
-                (
-                    cell
-                    for cell in neighbors(site)
-                    if inside(cell, self.radius) and cell not in self.blocks
-                ),
-                None,
-            )
-            check(landing is not None, "siteBlocked")
-        self.check_space()
-        pay(self.team, source, PRICES["expand"])
-        if occupant:
-            self.relocate(occupant, landing)
-            occupant.update(path=[], status="ready")
-        u = self.add("core", site, room["id"])
-        room.update(core=u["id"], credit=80, chips=OUTPOST_CHIPS)
-        self.team["stats"]["spent"] -= 80
-        surveyor.update(home=room["id"], order=None, path=[], mode="static", status="ready")
-        self.event("settled", 0, u)
-        return u["id"]
+        stock = production.foundation(ship["freight"])
+        # Never found a sealed base. A friendly survey party can yield its cell.
+        landing = next(
+            (
+                cell
+                for cell in neighbors(site)
+                if inside(cell, self.radius)
+                and (cell not in self.blocks or cell == pos(ship))
+                and cell in self.net.cover
+            ),
+            None,
+        )
+        check(landing is not None, "siteBlocked")
+        if occupant and occupant is not ship:
+            self.managed(occupant)
+        if pos(ship) != site:
+            # Vacate the ship's position first, so a friendly occupant can step into it.
+            self.blocks.remove(pos(ship))
+            del self.at[pos(ship)]
+            if occupant:
+                self.relocate(occupant, landing)
+                occupant.update(path=[], status="ready")
+            self.at[site] = ship
+            self.blocks.add(site)
+            ship.update(x=site[0], y=site[1])
+        self.fixed.add(site)
+        ship.update(freight=stock, mode="static")
+        self.team["stats"]["spent"] += PRICES["expand"]["credit"] + ship["fuel"]
+        ship["fuel"] = 0
+        production.commission(ship, "core", ship["id"])
+        return ship["id"]
 
     def path(self, u, targets, limit=None):
         return route(
@@ -1014,9 +1058,9 @@ class Game:
             self.harvest(u, room, op)
         elif op in ("fire", "hunt", "defend"):
             self.defend(u, room, enemies, op == "hunt")
-        elif op == "mend" and damaged and not u["cool"]:
+        elif op == "mend" and damaged and not u["cool"] and not room["repair"]:
             self.repair(min(damaged, key=lambda v: v["hp"] / max_hp(v)), room)
-            u.update(cool=5, status="mend")
+            u.update(cool=REPAIR_TIME, status="mend")
         elif op in ("smelt", "make") and not u["cool"]:
             self.craft(op, room, row.get("recipe"), hops=self.net.hops(pos(u), u["home"]))
             u.update(cool=6, status=op)
@@ -1028,7 +1072,7 @@ class Game:
         if g["mode"] in BATTLES:
             return
         base = g["rooms"]["0,0"]
-        kinds = {u["kind"] for u in self.units.values() if u["home"] == "0,0"}
+        kinds = {u["kind"] for u in self.units.values() if u["home"] == "0,0" and not u["job"]}
         enough = g["mode"] != "frontier" or sum(bool(r["core"]) for r in g["rooms"].values()) >= 2
         won = (
             g["wave"] >= g["target"]
@@ -1081,6 +1125,9 @@ class Game:
             if room["core"] and (room["chipTicks"] or room["autoChips"]):
                 controller = self if self.units[room["core"]]["side"] == self.side else self.other
                 controller.fabrication(room)
+        production.progress(self)
+        if self.other:
+            production.progress(self.other)
         if g["mode"] == "rival":
             rival.manage(self.other)
         actors = list(self.units.values())
@@ -1091,7 +1138,7 @@ class Game:
         for u in actors:
             if g["state"] in ("won", "lost"):
                 break
-            if u["id"] not in self.units:
+            if u["id"] not in self.units or u["job"]:
                 continue
             if u["side"] != "wild":
                 controller = self if u["side"] == self.side else self.other
@@ -1102,7 +1149,7 @@ class Game:
             try:
                 if u["side"] == "wild":
                     self.raid(u)
-                elif u["kind"] in OPS:
+                elif u["kind"] in OPS or u["kind"] in CARRIERS:
                     controller = self if u["side"] == self.side else self.other
                     controller.act(u)
             except Invalid as e:

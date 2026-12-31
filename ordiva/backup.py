@@ -4,24 +4,33 @@ import json
 
 from .cards import OPS, PRESETS, Invalid, _unique, check, check_recipes, integer, validate
 from .game import Game
+from .production import weight
 from .world import (
     BATTLES,
     BLUEPRINTS,
     CAPACITY,
     CAPITALS,
+    CARRIERS,
     CHIP_BATCH,
     CHIP_LIMIT,
     CHIP_TIME,
+    DEPLOY_REACH,
     FULL,
+    HOLD,
     LESSONS,
     MINE,
     MOBILE,
     NODE_MAX,
+    PRODUCERS,
+    REPAIR_TIME,
     STOCK_LIMIT,
+    TIMES,
+    WEIGHTS,
     WILD,
     WOOD,
     WORLD_VERSION,
     account,
+    dist,
     fresh,
     inside,
     pos,
@@ -92,6 +101,10 @@ def _unit(sim, uid, u, ids, fields):
     check(kind in MOBILE or home == room_id(*point))
     check(integer(u["fuel"], 0, FULL if own and kind in MOBILE else 0))
     check(integer(u["cool"], 0, 6))
+    freight = u["freight"]
+    check(type(freight) is dict and freight.keys() <= WEIGHTS.keys())
+    check(not freight or kind in CARRIERS)
+    check(all(integer(n, 1, HOLD) for n in freight.values()) and weight(freight) <= HOLD)
     if u["material"] == "":
         check(integer(u["cargo"], 0, 0))
     else:
@@ -104,7 +117,7 @@ def _unit(sim, uid, u, ids, fields):
         check(all(type(x) is int for x in u["gather"]))
     order = u["order"]
     if order is not None:
-        check(kind in ("worker", "guard"))
+        check(own and kind in MOBILE)
         if order["action"] == "home":
             check(order.keys() == {"action"})
         else:
@@ -129,8 +142,42 @@ def _unit(sim, uid, u, ids, fields):
     check(u["mode"] == "static" or u["mode"] == "main" and u["cards"][0])
     check(point not in sim.blocks)
     sim.blocks.add(point)
-    u.update(path=[], trace=[], status="ready")
+    u.update(path=[], trace=[], status="building" if u["job"] else "ready")
     sim.units[uid] = u
+
+
+def _jobs(units, rooms):
+    repairing, busy = set(), set()
+    for room in rooms.values():
+        repair = room["repair"]
+        if repair is None:
+            continue
+        check(repair.keys() == {"id", "left"} and integer(repair["left"], 1, REPAIR_TIME))
+        target = units[repair["id"]]
+        check(target["side"] == units[room["core"]]["side"] and not target["job"])
+        check(target["id"] not in repairing)
+        repairing.add(target["id"])
+    for u in units.values():
+        job = u["job"]
+        if job is None:
+            continue
+        check(job.keys() == {"kind", "producer", "left"})
+        kind = job["kind"]
+        check(integer(job["left"], 1, TIMES[kind]))
+        check(not u["order"] and not u["gather"] and not u["cargo"] and not u["cool"])
+        producer = units[job["producer"]]
+        check(producer["kind"] == PRODUCERS[kind] and producer["side"] == u["side"])
+        if kind == "core":
+            site = rooms[room_id(*pos(u))]
+            check(producer is u and pos(site) == pos(u) and not site["core"] and not u["fuel"])
+            check(u["freight"].get("credit", 0) >= BLUEPRINTS["worker"]["credit"])
+            continue
+        check(kind == u["kind"] and not producer["job"] and not u["freight"])
+        check(u["home"] == producer["home"] == room_id(*pos(u)))
+        if producer["kind"] != "core":
+            check(dist(pos(u), pos(producer)) <= DEPLOY_REACH)
+            check(producer["id"] not in busy)
+            busy.add(producer["id"])
 
 
 def _validate_team(sim, w, tick):
@@ -254,6 +301,7 @@ def _restore(payload, existing):
                 check(u["home"] == CAPITALS[u["side"]])
     else:
         check((w["rooms"]["0,0"]["core"] is None) == (w["state"] == "lost"))
+    _jobs(sim.units, w["rooms"])
     g.update(w)
     Game(g).observe()
     return g, deck, payload["away"]

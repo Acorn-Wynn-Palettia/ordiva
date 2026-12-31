@@ -14,14 +14,13 @@ MINE = 64
 WOOD = 4
 DEPLOY_REACH = 3
 START_CHIPS = 14
-OUTPOST_CHIPS = 4
 # Limit stored fabrication, never the number of already installed cards.
 CHIP_LIMIT = 16
 CHIP_BATCH = 2
 CHIP_TIME = 24
 CHIP_TARGET = 4
 CHIP_RESERVE = {"credit": 100, "wood": 2}
-WORLD_VERSION = 3
+WORLD_VERSION = 4
 NODE_MAX = {"crystal": 192, "tree": 12}
 # Construction costs include the mobile's starting wallet. Data is shared
 # with React in the rules response, so changing a price changes its tooltip.
@@ -31,19 +30,49 @@ BLUEPRINTS = {
     "forge": {"credit": 45, "wood": 2, "hp": 85, "sight": 4},
     "wall": {"credit": 12, "wood": 1, "hp": 115, "sight": 1},
     "guard": {"credit": 98, "wood": 2, "hp": 75, "sight": 8, "range": 3},
+    "barracks": {"credit": 76, "wood": 4, "hp": 120, "sight": 5},
+    "colonist": {"credit": 92, "wood": 2, "hp": 65, "sight": 6},
+    "freighter": {"credit": 78, "wood": 2, "hp": 55, "sight": 5},
     "beacon": {"credit": 95, "wood": 4, "alloy": 3, "hp": 140, "sight": 10},
     "core": {"hp": 180, "sight": 8},
     "raider": {"hp": 30, "sight": 6, "range": 1},
     "harrier": {"hp": 30, "sight": 6, "range": 1},
 }
 WILD = ("raider", "harrier")
-MOBILE = ("worker", "guard", *WILD)
+CARRIERS = ("colonist", "freighter")
+MOBILE = ("worker", "guard", *CARRIERS, *WILD)
+# Assembly occupies its tile from the moment materials are committed.
+TIMES = {
+    "worker": 3,
+    "guard": 5,
+    "colonist": 6,
+    "freighter": 4,
+    "barracks": 6,
+    "wall": 2,
+    "tower": 5,
+    "forge": 5,
+    "beacon": 4,
+    "core": 8,
+}
+PRODUCERS = {kind: "core" for kind in TIMES}
+PRODUCERS.update(guard="barracks", freighter="forge", core="colonist")
+REPAIR_TIME, REPAIR_HP = 6, 24
+HOLD = 384
+WEIGHTS = {"credit": 1, "wood": 8, "alloy": 16, "chips": 24}
+# Targets, not incremental amounts. Topping up a partial load cannot exceed the hold.
+LOADS = {
+    "half": {"credit": 192, "wood": 12, "alloy": 3, "chips": 2},
+    "third": {"credit": 128, "wood": 12, "alloy": 4, "chips": 4},
+    "kits": {"credit": 128, "wood": 8, "alloy": 3, "chips": 6},
+    "funds": {"credit": 384},
+    "metal": {"credit": 64, "wood": 12, "alloy": 14},
+}
 LAYERS = ("credit", "wood", "alloy")
 PRICES = {
     "smelt": {"credit": 28, "wood": 2},
     "chips": {"credit": 48, "wood": 2},
     "repair": {"credit": 12},
-    "expand": {"credit": 125, "wood": 6, "alloy": 2},
+    "expand": {"credit": 45, "wood": 6, "alloy": 2},
 }
 STEPS = ((1, 0), (0, 1), (-1, 0), (0, -1))
 BATTLES = ("duel", "rival")
@@ -159,7 +188,9 @@ def add_unit(g, kind, x, y, home, card=None, side="me"):
         "x": x,
         "y": y,
         "hp": BLUEPRINTS[kind]["hp"],
-        "fuel": FULL if kind in ("guard", "worker") else 0,
+        "fuel": FULL if kind in MOBILE and kind not in WILD else 0,
+        "job": None,
+        "freight": {},
         "cargo": 0,
         "gather": None,
         "material": "",
@@ -233,12 +264,10 @@ def _land(cx, cy, rng, starter):
     ]
 
 
-def upgrade_world(g):
+def _upgrade_inventory(g):
     """Move an old team's stock once, without multiplying it across its colonies."""
     version = g["version"]
     check(integer(version, 1, WORLD_VERSION), "version")
-    if version == WORLD_VERSION:
-        return
     battle = g["mode"] in BATTLES
     check(version == (2 if battle else 1), "version")
     for room in g["rooms"].values():
@@ -250,6 +279,23 @@ def upgrade_world(g):
         base = g["rooms"][capital(g, side)]
         if base["core"]:
             base["chips"] = stock
+    g["version"] = 3
+
+
+def upgrade_world(g):
+    """Existing units are fully commissioned. Never bill an old save twice."""
+    version = g["version"]
+    check(integer(version, 1, WORLD_VERSION), "version")
+    if version == WORLD_VERSION:
+        return
+    if version < 3:
+        _upgrade_inventory(g)
+    for room in g["rooms"].values():
+        check("repair" not in room, "version")
+        room["repair"] = None
+    for unit in g["units"].values():
+        check(not {"job", "freight"}.intersection(unit), "version")
+        unit.update(job=None, freight={})
     g["version"] = WORLD_VERSION
 
 
@@ -298,6 +344,7 @@ def fresh(mode="tutorial", seed=1, library=None):
                 "chipTicks": 0,
                 "autoChips": False,
                 "custom": {},
+                "repair": None,
             }
     if mode in BATTLES:
         # Both starting economies get the same approaches rotated through 180°.

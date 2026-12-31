@@ -20,6 +20,8 @@ GUEST_COMMANDS = {
     "order",
     "build",
     "expand",
+    "loadCargo",
+    "unload",
     "attack",
     "load",
     "mode",
