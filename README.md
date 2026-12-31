@@ -31,7 +31,7 @@
 
 **批量装卡**　按住 Shift 点选或点「多选」，按机型选择决策卡。只给匹配且可操作的单位装卡，逐个扣所属基地的芯片。在顶栏「快捷键」里可调整建造、实体操作和 Shift 加数字装卡。材料实验室可为熔炉制作自动补货卡。
 
-**基地对抗**　新建「对抗 AI 势力」后选简单、标准或困难。桌面版另有「双人对抗」。A2 和 C2 分别经营、争夺中岛和矿点。巡卫机可沿管理网络进攻，摧毁对方主基地即获胜。
+**基地对抗**　新建「对抗 AI 势力」后选简单、标准或困难。桌面版另有「双人对抗」。A2 和 C2 分别经营、争夺中岛和矿点。巡卫机可沿管理网络进攻，摧毁对方主基地即获胜。炮塔射程 5 格，巡卫机 3 格。把墙建在炮塔迎敌的一面，能挡住正面来火，己方仍可隔墙还击。
 
 **联机与存档**　桌面版可在可信局域网或自备的公网 HTTPS 地址邀请一名玩家。双人对抗为敌对，拓荒群岛、自由建造和对抗 AI 支持协作。晨光岛仅单人。房主管理时钟和存档。请先看[地址与证书设置](docs/PLAY.md#邀请另一名玩家)，只对外开放访客端口。四个槽位支持 JSON 备份。双人对抗存档仅限桌面版，其余模式可在同分支桌面与 Web 间迁移。独立 HTML 仅单人。
 
@@ -58,4 +58,4 @@ python launcher.py
 
 **Ordiva** is an automation and defense game. Build a supply chain, combine visible decision cards and zoom out to manage up to four islands at once. Defend the beacon or take on a rival colony. Desktop hosts can invite one guest for co-op or PvP on a trusted LAN or via their own reachable HTTPS endpoint. The standalone HTML edition supports solo play, including the AI rival. No model service is needed. Extract the playtest, start the launcher or open the portable HTML, then press **Begin**. See the [English quick start](docs/PLAY.md#english-quick-start).
 
-The development build adds a second, optional guide in Frontier. Try 15×15 and seed 3 for a short supply route. Extend the network across borders with paid beacons, settle an island with a colony ship, train replacement rangers at the barracks and set up a freight route. Press **K** to configure build, action and card keys. Export saves before upgrading. This build reads v1–v4 backups and writes v5. Older builds cannot open v5.
+The development build adds a second, optional guide in Frontier. Try 15×15 and seed 3 for a short supply route. Extend the network across borders with paid beacons, settle an island with a colony ship, train replacement rangers at the barracks and set up a freight route. Sentries fire up to 5 tiles and rangers up to 3. Build a wall in front of a sentry to intercept incoming fire while it shoots back. Press **K** to configure build, action and card keys. Export saves before upgrading. This build reads v1–v4 backups and writes v5. Older builds cannot open v5.

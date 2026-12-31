@@ -16,10 +16,12 @@
 
 1. 初次进入晨光岛，按左上「开始运行」。黄色采运机会从金色晶簇采集晶币，回到基地相邻格后才计入库存。右上可暂停、单步或切换 1、2、4、8 倍速。
 2. 点下方绿色伐木机，在高亮地块放置，给基地留出装卸通道。建造要等几刻。木材运到后再建炮塔、熔炉。
-3. 在基地和未来信标附近放炮塔，留意它的四格射程。在空地建熔炉。预装冶炼卡会在基地有至少 100 晶币、2 木材且合金不足 5 时工作。
+3. 在基地和未来信标附近放炮塔，留意它的 5 格射程。在空地建熔炉。预装冶炼卡会在基地有至少 100 晶币、2 木材且合金不足 5 时工作。
 4. 备好 95 晶币、4 木材、3 合金，建造信标。建成 28 刻后首波敌人从世界外侧逼近。入口会提前三刻亮起警告。可用炮塔或墙体守住基地。友方攻击无效。
 5. 受损实体可手动修复。每座基地同时修一个目标，花 12 晶币再加中继费，累计联网六刻后最多恢复 24 点耐久。
 6. 三波结束且信标存活即获胜。选「下一课 · 拓荒群岛」可预选空槽和第二教程，也可继续建设。只有点新建并确认后才会覆盖旧槽。两套引导都能逐步跳过，跳过不发资源，也不替代胜利条件。
+
+**墙后布防**　炮塔射程 5 格、视野 6 格，巡卫机射程 3 格，按横向加纵向的步数算。两者每两刻最多开火一次。把墙建在敌人和炮塔之间，建成后第一道墙会挡下沿途来火，己方仍可隔墙还击。击破墙的那一发不会伤到后方。敌人能从空隙和侧面进攻，单墙擦角也挡不住射击。给运输和返航留路。
 
 遇到停运，先看「管理网络」图层及机器的「行动」、行动金和货舱。自动采运会预留返航、采集和卸货成本，遇临时占位会绕路或等候。联网时点「从 B2 补充行动金」一类按钮可从当前供给基地补至 48。行动金耗尽的返航机器每四刻最多拖回一格，不能穿过墙或其他单位。断联要先恢复网络，卸货格全被占用时要先清出通道。
 
@@ -163,6 +165,8 @@ Register a recipe in **Materials lab**, choose a foundry, then **Automate**. Adj
 
 - Open a barracks and install **Ranger reserve**. The default trains one ranger with Patrol when none belong to the base. Edit a copy to adjust the target and starter card. Jobs already underway count. Each ranger needs 98 credits, 2 timber, 5 ticks and any relay fees. A starter card costs 2 more chips.
 - Build a freighter at a foundry and open **Set up automatic freight → New freight route**. Set both friendly bases, material, pickup limit and stock to leave. Save and install. The freighter moves independently, docks within three steps, delivers, returns and retries if blocked. It uses real cargo and fuel. Only a colonizer can found a base.
+
+**Wall cover**　Sentries see 6 tiles and fire up to 5. Rangers fire up to 3. Count horizontal plus vertical steps. Both can shoot once every two ticks. A completed wall between an enemy and your sentry intercepts the shot, even if it breaks. Your side can fire back through its own wall. Watch the flanks and leave access to the docks.
 
 Watch the outer world boundary and unseen dens. Purple harriers hunt loaded haulers from the second wave onward.
 
