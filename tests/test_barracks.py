@@ -106,6 +106,19 @@ class Barracks(unittest.TestCase):
         self.assertIn(first["id"], self.s.units)
         self.assertNotIn(second["id"], self.s.units)
 
+    def test_prefer_connected_deployment_over_a_sealed_tile(self):
+        for seed in (0, 10, 20, 24):
+            with self.subTest(seed=seed):
+                g = fresh("duel", seed)
+                s = Game(g)
+                home = s.room("-1,0")
+                home.update(wood=6)
+                s.run(dict(op="build", kind="barracks", x=-17, y=-2, card="muster"))
+                s.advance(TIMES["barracks"] + TIMES["guard"])
+                unit = next(u for u in s.units.values() if u["kind"] == "guard")
+                self.assertIsNotNone(s.return_path(unit, pos(unit), home))
+                self.assertNotEqual(pos(unit), (-18, -2))
+
     def test_no_space_is_retried_and_only_on_home_island(self):
         self.install(muster())
         blockers = []

@@ -15,7 +15,9 @@ from .world import (
     TIMES,
     WEIGHTS,
     dist,
+    neighbors,
     pos,
+    route,
 )
 
 
@@ -130,7 +132,21 @@ def train(sim, barracks, equip):
             p,
         )
 
-    a, b = min(sites, key=priority)
+    # A legal empty tile can be a pocket sealed by terrain and the barracks.
+    # Prefer a way back to base at the same price. Ignore temporary traffic and
+    # still allow a deliberately isolated outpost to defend its own sector.
+    ordered = sorted(sites, key=priority)
+    cheapest = sim.net.hops(ordered[0], home)
+    docks = set(neighbors(pos(room))) - sim.fixed
+    a, b = next(
+        (
+            p
+            for p in ordered
+            if sim.net.hops(p, home) == cheapest
+            and route(p, docks, sim.fixed, sim.radius, allowed=sim.net.cover) is not None
+        ),
+        ordered[0],
+    )
     sim.build(dict(kind="guard", producer=barracks["id"], card=equip, x=a, y=b))
     barracks.update(status="train")
 
