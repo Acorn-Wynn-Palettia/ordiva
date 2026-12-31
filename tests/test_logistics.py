@@ -5,7 +5,7 @@ from copy import deepcopy
 
 from ordiva.cards import Invalid
 from ordiva.game import Game
-from ordiva.world import FULL, dist, fresh, neighbors, pos
+from ordiva.world import FULL, TIMES, dist, fresh, neighbors, pos
 
 
 class Expansion(unittest.TestCase):
@@ -17,52 +17,71 @@ class Expansion(unittest.TestCase):
         self.site = self.g["rooms"]["1,0"]
         self.p = pos(self.site)
         self.cmd = dict(op="expand", room="1,0")
+        self.game.add("beacon", (7, 1), "0,0")
 
     def test_enter_exact_site_and_found_without_overlap(self):
         game = self.game
-        unit = game.add("guard", (1, 0), "0,0")
+        unit = game.add("colonist", (1, 0), "0,0")
+        game.run(dict(op="loadCargo", id=unit["id"], room="0,0", preset="half"))
         game.run(dict(op="order", id=unit["id"], action="move", x=self.p[0], y=self.p[1]))
         game.advance(20)
         self.assertEqual(pos(unit), self.p)
-        current = unit["fuel"]
         siteid = game.run({**self.cmd, "id": unit["id"]})
         self.assertEqual(game.at[self.p]["id"], siteid)
         self.assertEqual(len(game.at), len(game.units))
+        self.assertFalse(self.site["core"])
+        game.advance(TIMES["core"])
         self.assertEqual(unit["home"], self.site["id"])
-        self.assertEqual(dist(pos(unit), self.p), 1)
-        self.assertEqual(unit["fuel"], current)
-        self.assertEqual(self.base["credit"], 270)
-        self.assertEqual(self.site["credit"], 80)
+        self.assertEqual(pos(unit), self.p)
+        self.assertEqual(unit["kind"], "core")
+        self.assertEqual(self.base["credit"], 203)
+        self.assertEqual(self.site["credit"], 147)
+        self.assertEqual(self.site["chips"], 2)
         with self.assertRaisesRegex(Invalid, "occupied"):
             game.run(dict(op="build", kind="wall", x=self.p[0], y=self.p[1]))
 
-    def test_worker_needs_guard_and_relocation_preserves_cargo(self):
+    def test_worker_and_guard_cannot_settle_but_yield_the_site_without_losing_cargo(self):
         worker = self.game.add("worker", self.p, "0,0")
         worker.update(cargo=4, material="wood")
-        with self.assertRaisesRegex(Invalid, "survey"):
-            self.game.run(self.cmd)
-        guard = self.game.add("guard", next(neighbors(self.p)), "0,0")
-        self.base["wood"] = 1
-        before = deepcopy(self.g)
-        with self.assertRaisesRegex(Invalid, "needWood"):
-            self.game.run(self.cmd)
-        self.assertEqual(self.g, before)
-        self.base["wood"] = 8
-        self.game.run(self.cmd)
-        self.assertEqual((worker["home"], worker["cargo"], guard["home"]), ("0,0", 4, "1,0"))
+        guard = self.game.add("guard", (13, 1), "0,0")
+        freighter = self.game.add("freighter", (12, 0), "0,0")
+        for u in (worker, guard, freighter):
+            with self.assertRaisesRegex(Invalid, "survey"):
+                self.game.command({**self.cmd, "id": u["id"]})
+        ship = self.game.add("colonist", (14, 1), "0,0")
+        cmd = {**self.cmd, "id": ship["id"]}
+        for stock, err in [
+            ({"wood": 1}, "needCargo"),
+            ({"wood": 6, "alloy": 2, "credit": 112}, "startFunds"),
+        ]:
+            ship["freight"] = stock
+            before = deepcopy(self.g)
+            with self.assertRaisesRegex(Invalid, err):
+                self.game.command(cmd)
+            self.assertEqual(self.g, before)
+        ship["freight"] = {"wood": 6, "credit": 125, "alloy": 2}
+        self.game.run(cmd)
+        self.assertEqual((worker["home"], worker["cargo"], guard["fuel"]), ("0,0", 4, 48))
         self.assertEqual(dist(pos(worker), self.p), 1)
+        self.assertEqual(len(self.game.units), len(self.game.at))
+        self.game.advance(TIMES["core"])
+        self.assertEqual(self.site["credit"], 80)
+        self.assertEqual(self.site["chips"], 0)
 
     def test_never_displace_a_hostile_or_pay_for_a_blocked_site(self):
         enemy = self.game.add("raider", self.p, "0,0", side="wild")
+        ship = self.game.add("colonist", (13, 1), "0,0")
+        ship["freight"] = {"wood": 6, "credit": 125, "alloy": 2}
+        cmd = {**self.cmd, "id": ship["id"]}
         with self.assertRaisesRegex(Invalid, "occupied"):
-            self.game.run(self.cmd)
+            self.game.run(cmd)
         self.game.remove(enemy)
         self.game.add("guard", self.p, "0,0")
         for p in neighbors(self.p):
             self.game.add("worker", p, "0,0")
         before = deepcopy(self.g)
         with self.assertRaisesRegex(Invalid, "siteBlocked"):
-            self.game.command(self.cmd)
+            self.game.command(cmd)
         self.assertEqual(before, self.g)
 
 

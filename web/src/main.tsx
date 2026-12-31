@@ -39,7 +39,8 @@ import { Icon, Tool, Context, Cost, ChipWorks, cardName, useUI } from './ui'
 import { translator, type Lang } from './i18n'
 import {
   available,
-  coverage,
+  link,
+  shipping,
   distance,
   movable,
   keyOf,
@@ -77,9 +78,30 @@ function put(key: string, value: string) {
 }
 const defaultLang: Lang =
   pref('lang') === 'zh' || (!pref('lang') && navigator.language.startsWith('zh')) ? 'zh' : 'en'
-const tools = ['miner', 'logger', 'tower', 'wall', 'forge', 'guard', 'beacon'] as const
+const tools = [
+  'miner',
+  'logger',
+  'tower',
+  'wall',
+  'forge',
+  'guard',
+  'beacon',
+  'barracks',
+  'freighter',
+  'colonist',
+] as const
 type ToolName = (typeof tools)[number] | 'worker'
-const freeTools: ToolName[] = ['worker', 'tower', 'wall', 'forge', 'guard', 'beacon']
+const freeTools: ToolName[] = [
+  'worker',
+  'tower',
+  'wall',
+  'forge',
+  'guard',
+  'beacon',
+  'barracks',
+  'freighter',
+  'colonist',
+]
 type ModalName = 'settings' | 'help' | 'worlds' | 'log' | 'layers' | 'map' | 'lab' | 'cards' | 'outcome'
 
 function App() {
@@ -438,6 +460,9 @@ function App() {
     world = g
   const orderer = order ? g.units[order.id] : undefined
   const placementRoom = (hover && g.rooms[roomOf(hover)]) || room
+  const buildLink = hover && link(g, d.rules, hover, placementRoom.id)
+  const quote = build && data.rules.plans[build.kind]
+  const fee = quote && buildLink ? shipping(d.rules, buildLink.hops, quote, !!build?.card) : 0
   const hasInspector = !!cell && !build && !orderer
   async function selectCell(p: Point) {
     if (popover) {
@@ -446,28 +471,10 @@ function App() {
     }
     const target = Object.values(world.units).find((u) => same(u, p))
     if (build) {
-      const site = world.rooms[roomOf(p)]
-      if (
-        site?.core &&
-        !site.enemy &&
-        (build.kind === 'worker' || build.kind === 'guard') &&
-        (world.mode === 'tutorial' || world.seen.includes(keyOf(p))) &&
-        !coverage(
-          world,
-          data.rules,
-          build.kind,
-          p,
-          Object.values(world.units).filter((u) => u.side === 'me'),
-          true
-        )
-      ) {
-        notify(t('nearBase'), true)
-        return
-      }
       const res = await send({ op: 'build', kind: build.kind, card: build.card, ...p })
       if (res) {
         setBuild(undefined)
-        notify(t('built', t(build.tool)))
+        notify(t('queued', t(build.tool), data.rules.times[build.kind]))
       }
       return
     }
@@ -749,19 +756,17 @@ function App() {
           <aside className="placement surface">
             <div className="row wraps">
               <Hammer size={17} />
-              <b>{t('building', t(build.tool))}</b>
-              <Cost price={data.rules.plans[build.kind]} card={!!build.card} />
+              <b>
+                {t('place', t(build.tool))} · {t('duration', d.rules.times[build.kind])}
+              </b>
+              <Cost price={{ ...quote, credit: (quote?.credit || 0) + fee }} card={!!build.card} />
+              {fee > 0 && <small>{t('transit', fee)}</small>}
               <Tool className="circle" icon={X} label={t('cancel')} onClick={cancel} />
             </div>
             <p>
-              {t(
-                build.kind === 'worker' || build.kind === 'guard'
-                  ? 'buildNear'
-                  : g.mode === 'tutorial'
-                    ? 'chooseSpot'
-                    : 'buildSight',
-                d.rules.deployReach
-              )}
+              {d.rules.producers[build.kind] === 'core'
+                ? t('buildSight')
+                : t('buildNear', d.rules.deployReach, t(d.rules.producers[build.kind]))}
               {build.card === null && d.rules.operations[build.kind] ? ' · ' + t('static') : ''}
               {build.card && placementRoom.core && !placementRoom.enemy && g.mode !== 'tutorial' && (
                 <span className={placementRoom.chips < d.rules.chipFee ? 'danger' : ''}>
@@ -803,7 +808,13 @@ function App() {
             )}
             <b>
               {t(
-                order?.assault ? 'assaultHint' : orderer.kind === 'worker' ? 'orderHint' : 'orderGuard'
+                order?.assault
+                  ? 'assaultHint'
+                  : orderer.kind === 'worker'
+                    ? 'orderHint'
+                    : orderer.kind === 'guard'
+                      ? 'orderGuard'
+                      : 'orderShip'
               )}
             </b>
             <Tool className="circle" label={t('cancel')} icon={X} onClick={cancel} />
@@ -833,7 +844,9 @@ function App() {
                 <b>{t(k)}</b>
                 {!build && (
                   <span className="toolTip surface">
-                    <b>{t(k)}</b>
+                    <b>
+                      {t(k)} · {t('duration', d.rules.times[kind])}
+                    </b>
                     <span>{t(k + 'Desc')}</span>
                     <Cost price={price} card={g.mode === 'tutorial' && !!d.rules.defaults[kind]} />
                   </span>
@@ -879,9 +892,9 @@ function Mission({
   const end = g.state === 'endless'
   const hasWorker = Object.values(g.units).some((u) => u.side === 'me' && u.kind === 'worker')
   const task = lesson === 'timber' ? 'logger' : lesson
-  const made =
-    task === 'logger' &&
-    Object.values(g.units).some((u) => u.kind === 'worker' && u.cards[0] === 'logger')
+  const made = Object.values(g.units).some((u) =>
+    task === 'logger' ? u.kind === 'worker' && u.cards[0] === 'logger' : u.job?.kind === task
+  )
   const action = tutorial && tools.some((key) => key === task) && !made ? (task as ToolName) : undefined
   const showRun = !playing && (lesson === 'income' || made || lesson === 'alloy' || lesson === 'battle')
   const free = g.mode === 'peaceful' || end

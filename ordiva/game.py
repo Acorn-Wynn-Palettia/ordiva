@@ -19,7 +19,7 @@ from .cards import (
     parse,
     validate,
 )
-from .network import RANGE, Network, delivered, loss
+from .network import COSTS, LOSS_DIVISOR, RANGE, Network, delivered, loss
 from .world import (
     BATTLES,
     BLUEPRINTS,
@@ -65,6 +65,8 @@ from .world import (
 RULES = {
     "plans": BLUEPRINTS,
     "signal": RANGE,
+    "rates": COSTS,
+    "lossDivisor": LOSS_DIVISOR,
     "prices": PRICES,
     "defaults": DEFAULT_CARD,
     "queries": QUERIES,
@@ -579,7 +581,7 @@ class Game:
                 for cell in neighbors(site)
                 if inside(cell, self.radius)
                 and (cell not in self.blocks or cell == pos(ship))
-                and cell in self.net.cover
+                and (not occupant or occupant is ship or cell in self.net.cover)
             ),
             None,
         )
@@ -692,7 +694,7 @@ class Game:
         node = self.net.channel(pos(u))
         payer = self.room(node["home"])
         hops = node["hops"]
-        n = min(FULL - u["fuel"], payer["credit"] * 20 // (20 + hops))
+        n = min(FULL - u["fuel"], payer["credit"] * LOSS_DIVISOR // (LOSS_DIVISOR + hops))
         fee = loss({"credit": n}, hops)
         payer["credit"] -= n + fee
         self.team["stats"]["spent"] += fee

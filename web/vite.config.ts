@@ -23,9 +23,17 @@ export default defineConfig(({ mode }) => ({
             source: readFileSync(resolve('node_modules/pyodide', name)),
           })
         }
-        const modules = ['__init__', 'cards', 'world', 'network', 'production', 'rival', 'game', 'backup', 'session'].map(
-          (name) => [name + '.py', readFileSync('../ordiva/' + name + '.py', 'utf8')]
-        )
+        const modules = [
+          '__init__',
+          'cards',
+          'world',
+          'network',
+          'production',
+          'rival',
+          'game',
+          'backup',
+          'session',
+        ].map((name) => [name + '.py', readFileSync('../ordiva/' + name + '.py', 'utf8')])
         this.emitFile({
           type: 'asset',
           fileName: 'python/source.json',

@@ -2,7 +2,18 @@ export type Point = { x: number; y: number }
 export type Cell = [number, number]
 export type TileKind = 'tree' | 'crystal' | 'rock' | 'water'
 export type Kind =
-  'worker' | 'tower' | 'wall' | 'forge' | 'guard' | 'beacon' | 'core' | 'raider' | 'harrier'
+  | 'barracks'
+  | 'colonist'
+  | 'freighter'
+  | 'worker'
+  | 'tower'
+  | 'wall'
+  | 'forge'
+  | 'guard'
+  | 'beacon'
+  | 'core'
+  | 'raider'
+  | 'harrier'
 export type Sprite = Kind | TileKind | 'logger' | 'chip' | 'alloy' | 'wood' | 'token' | 'credit' | 'site'
 export type Mode = 'tutorial' | 'frontier' | 'peaceful' | 'rival' | 'duel'
 export type Status = 'playing' | 'won' | 'lost' | 'endless'
@@ -16,6 +27,9 @@ export type Unit = Point & {
   side: 'wild' | 'me' | 'enemy'
   home: string
   hp: number
+  online: boolean
+  freight: Record<string, number>
+  job: { kind: Kind; producer: string; left: number } | null
   fuel: number
   cargo: number
   material: string
@@ -39,12 +53,14 @@ export type Room = Point & {
   chips: number
   chipTicks: number
   autoChips: boolean
+  repair: { id: string; left: number } | null
   custom: Record<string, number>
 }
 export type World = {
   seed: number
   tick: number
   mode: Mode
+  network: (Point & { id: string; parent: string | null; home: string; hops: number })[]
   state: Status
   radius: number
   capital?: string
@@ -79,7 +95,16 @@ export type Rules = {
   chipTime: number
   chipTarget: number
   chipReserve: { credit: number; wood: number }
-  outpostChips: number
+  signal: number
+  rates: Record<string, number>
+  lossDivisor: number
+  times: Record<Kind, number>
+  producers: Record<Kind, Kind>
+  repairTime: number
+  repairHP: number
+  weights: Record<string, number>
+  hold: number
+  loads: Record<string, Record<string, number>>
   deployReach: number
   lessons: string[]
   fuel: number
@@ -121,20 +146,41 @@ export const roomOf = (p: Point) => region(p.x) + ',' + region(p.y)
 export const local = (x: number) => x - region(x) * 15
 export const distance = (a: Point, b: Point) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y)
 export const same = (a: Point, b: Point) => a.x === b.x && a.y === b.y
-export const movable = (u: Unit) => u.kind === 'worker' || u.kind === 'guard'
+export const carrier = (u: Unit) => u.kind === 'freighter' || u.kind === 'colonist'
+export const movable = (u: Unit) => u.kind === 'worker' || u.kind === 'guard' || carrier(u)
+export const mobileKind = (k: Kind) => ['worker', 'guard', 'colonist', 'freighter'].includes(k)
 export const roomName = (room: Room) => String.fromCharCode(66 + region(room.cx)) + (region(room.cy) + 2)
 
+export function link(g: World, rules: Rules, p: Point, home?: string) {
+  return g.network.find((n) => (!home || n.home === home) && distance(p, n) <= rules.signal)
+}
+export function shipping(rules: Rules, hops: number, cost: Record<string, number>, card = false) {
+  const value = Object.entries(rules.rates).reduce((sum, [k, v]) => sum + v * (cost[k] || 0), 0)
+  return Math.ceil(((value + (card ? rules.chipFee * rules.rates.chips : 0)) * hops) / rules.lossDivisor)
+}
 export function coverage(g: World, rules: Rules, kind: Kind, p: Point, own: Unit[], seen: boolean) {
   const r = g.rooms[roomOf(p)]
-  if (!r?.core || r.enemy || (!seen && g.mode !== 'tutorial')) return
-  const beacon = own.find((u) => u.kind === 'beacon' && u.home === r.id)
-  if (kind === 'worker' || kind === 'guard') {
-    if (distance(p, r) <= rules.deployReach) return 'base'
-    if (beacon && distance(p, beacon) <= rules.deployReach) return 'beacon'
+  if (!r?.core || r.enemy) return
+  const node = link(g, rules, p, r.id)
+  if (!node) return
+  if (
+    g.mode !== 'tutorial' &&
+    (!seen || !own.some((u) => !u.job && distance(u, p) <= rules.plans[u.kind].sight))
+  )
     return
-  }
-  if (kind === 'beacon' && beacon) return
-  if (g.mode === 'tutorial' || distance(p, r) <= rules.plans.core.sight) return 'base'
-  if (beacon && distance(p, beacon) <= rules.plans.beacon.sight) return 'beacon'
-  if (own.some((u) => distance(u, p) <= rules.plans[u.kind].sight)) return 'scout'
+  const source = rules.producers[kind]
+  if (
+    source !== 'core' &&
+    !own.some(
+      (u) =>
+        u.kind === source &&
+        u.online &&
+        !u.job &&
+        u.home === r.id &&
+        distance(p, u) <= rules.deployReach &&
+        !own.some((v) => v.job?.producer === u.id)
+    )
+  )
+    return
+  return node.hops > 0 ? 'beacon' : 'base'
 }

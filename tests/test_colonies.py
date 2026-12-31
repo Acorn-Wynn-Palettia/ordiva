@@ -8,7 +8,7 @@ from ordiva.backup import export_save, restore_save
 from ordiva.cards import Invalid
 from ordiva.game import Game
 from ordiva.session import initial, load, player_view, request
-from ordiva.world import CHIP_LIMIT, CHIP_TIME, fresh, pos, sight
+from ordiva.world import CHIP_LIMIT, CHIP_TIME, TIMES, fresh, pos, sight
 
 
 class ColonyTest(unittest.TestCase):
@@ -24,37 +24,41 @@ class ColonyTest(unittest.TestCase):
 
     def settle(self):
         r = self.g["rooms"]["1,0"]
-        guard = self.sim.add("guard", pos(r), "0,0")
-        self.sim.run(dict(op="expand", room="1,0", id=guard["id"]))
-        return r, guard
+        self.sim.add("beacon", (7, 1), "0,0")
+        ship = self.sim.add("colonist", pos(r), "0,0")
+        ship["freight"] = {"wood": 6, "credit": 125, "alloy": 2, "chips": 4}
+        self.sim.run(dict(op="expand", room="1,0", id=ship["id"]))
+        self.sim.advance(TIMES["core"])
+        return r, self.sim.add("guard", (15, 0), r["id"])
 
-    def test_optional_beacon_offers_two_kinds_of_reach(self):
-        self.put("wall", -6, 0)  # existing outer deployment, no beacon
-        with self.assertRaisesRegex(Invalid, "nearBase"):
-            self.put("worker", 6, 0)
-        with self.assertRaisesRegex(Invalid, "fog"):
+    def test_further_relay_needs_management_and_a_finished_barracks(self):
+        self.put("wall", -6, 0)
+        self.put("worker", 6, 0)
+        with self.assertRaisesRegex(Invalid, "needSight"):
             self.put("wall", 7, -2)
         beacon = self.put("beacon", 5, 0)
-        with self.assertRaisesRegex(Invalid, "oneBeacon"):
-            self.put("beacon", 6, 0)
+        self.sim.advance(TIMES["beacon"])
+        second = self.put("beacon", 6, -1)
         self.put("wall", 7, -2)
         with self.assertRaisesRegex(Invalid, "noBase"):
             self.put("worker", 8, 0)
-        with self.assertRaisesRegex(Invalid, "nearBase"):
+        with self.assertRaisesRegex(Invalid, "needBarracks"):
             self.put("guard", 7, -3)
+        self.put("barracks", 6, -2)
+        self.sim.advance(TIMES["barracks"])
         ranger = self.put("guard", 7, -1, "patrol")
+        self.sim.advance(TIMES["guard"])
         self.assertEqual(self.g["units"][ranger]["home"], "0,0")
         self.assertEqual(self.base["chips"], 12)
         self.sim.run(dict(op="scrap", id=beacon))
         self.assertIn(ranger, self.g["units"])
-        with self.assertRaisesRegex(Invalid, "nearBase"):
-            self.put("worker", 6, 0)
-        # An active scout can still support construction far beyond the core.
-        self.put("tower", 7, -3)
-        self.assertNotIn(beacon, self.g["units"])
+        self.assertFalse(self.sim.net.live(self.sim.units[second]))
+        with self.assertRaisesRegex(Invalid, "offline"):
+            self.put("tower", 7, -3)
 
     def test_lost_sight_is_not_permission_to_probe_occupancy(self):
         beacon = self.put("beacon", 5, 0)
+        self.sim.advance(TIMES["beacon"])
         self.sim.run(dict(op="scrap", id=beacon))
         self.assertIn("7,-3", self.g["seen"])
         self.assertNotIn((7, -3), sight(self.g, "me"))
@@ -63,7 +67,7 @@ class ColonyTest(unittest.TestCase):
             with self.assertRaisesRegex(Invalid, "needSight"):
                 self.put("wall", x, -3)
 
-    def test_settlement_starts_automated_with_exhausted_parent(self):
+    def test_delivered_chips_can_automate_with_exhausted_parent(self):
         self.base["chips"] = 0
         r, guard = self.settle()
         self.assertEqual((r["chips"], r["credit"]), (4, 80))
@@ -168,26 +172,31 @@ class ColonyTest(unittest.TestCase):
         self.assertEqual(g["rooms"]["-1,0"]["credit"], 395)
 
     def test_capture_destroys_local_inventory_job_and_restock_setting(self):
-        g = fresh("duel", 3)
+        g = fresh("duel", 5)
         s = Game(g)
         room = g["rooms"]["0,0"]
-        west = g["rooms"]["-1,0"]
-        east = g["rooms"]["1,0"]
-        for r in (west, east):
-            r.update(wood=6, alloy=2)
-        guard = s.add("guard", pos(room), west["id"])
-        core = s.run(dict(op="expand", room="0,0", id=guard["id"]))
-        room["wood"] = 2
+        west, east = g["rooms"]["-1,0"], g["rooms"]["1,0"]
+        s.add("beacon", (-8, 1), west["id"])
+        s.other.add("beacon", (8, 1), east["id"])
+        ship = s.add("colonist", pos(room), west["id"])
+        ship["freight"] = {"wood": 8, "credit": 205, "alloy": 2, "chips": 4}
+        core = s.run(dict(op="expand", room="0,0", id=ship["id"]))
+        s.advance(TIMES["core"])
+        guard = s.add("guard", (0, 0), room["id"])
         s.run(dict(op="chips", room="0,0", auto=True))
         s.run(dict(op="chips", room="0,0"))
-        foe = s.other.add("guard", (0, 0), east["id"])
+        unfinished = s.run(dict(op="build", kind="worker", x=0, y=2))
+        foe = s.other.add("guard", (1, 1), east["id"])
         s.units[core]["hp"] = 1
         s.other.run(dict(op="attack", id=foe["id"], target=core))
+        self.assertNotIn(unfinished, s.units)
         self.assertEqual((room["chips"], room["chipTicks"], room["autoChips"]), (0, 0, False))
         self.assertEqual(guard["home"], west["id"])
-        s.other.run(dict(op="expand", room="0,0", id=foe["id"]))
+        other = s.other.add("colonist", pos(room), east["id"])
+        other["freight"] = {"credit": 125, "wood": 6, "alloy": 2, "chips": 1}
+        s.other.run(dict(op="expand", room="0,0", id=other["id"]))
         s.advance(CHIP_TIME)
-        self.assertEqual((room["chips"], room["credit"]), (4, 80))
+        self.assertEqual((room["chips"], room["credit"]), (1, 80))
         self.assertEqual((east["chips"], west["chips"]), (14, 14))
 
 

@@ -372,6 +372,13 @@ function building(c: Ctx, kind: Sprite) {
     oval(c, '#70f2eb', 28, -36, 4, 5)
     line(c, ink, 2, -12, -56, -12, -66)
     oval(c, '#fd8b32', -12, -66, 3, 3, ink)
+  } else if (kind === 'barracks') {
+    block(c, 0, -7, 32, 24, '#8cc7cc', '#b8d2d5', '#5995a1')
+    block(c, 0, -31, 34, 7, '#529fb7', '#37849d', '#285670')
+    poly(c, '#193d51', [-26, -19, -6, -9, -6, 7, -26, -3], ink, 1.5)
+    for (let n = 0; n < 3; n++) line(c, '#93cace', 2, -24, -16 + n * 4, -8, -8 + n * 4)
+    for (const y of [-21, -14]) line(c, '#f5e8b5', 3, 7, y + 5, 14, y - 1, 21, y - 3)
+    flag(c, -10, -39, 0.74)
   } else if (kind === 'forge') {
     block(c, 0, -9, 32, 21, '#fbc45b', '#d4c3a4', '#8b8175')
     block(c, 0, -28, 35, 5, '#ffa945', '#ea8735', '#ad5427')
@@ -426,6 +433,29 @@ export function sprite(c: Ctx, kind: Sprite, variant = 0, stock = 100) {
       stone(c, 10, 5, 0.8)
       stone(c, -14, 7, 0.41)
       break
+    case 'colonist':
+    case 'freighter': {
+      const colony = kind === 'colonist'
+      const trim = colony ? '#36ac92' : '#7864aa'
+      for (const x of [-18, 18]) {
+        drum(c, x, 0, 9, 10, '#9bd2d1', '#579dad', '#274454')
+        line(c, '#89fff7', 2, x - 4, -1, x + 4, -1)
+      }
+      block(c, 0, -4, 25, 10, '#e8f0df', trim, '#3e6b77')
+      if (colony) {
+        drum(c, 0, -14, 16, 14, '#fff7cc', '#f3bb64', '#cf8347')
+        drum(c, 0, -27, 12, 6, '#97eac8', trim, '#177367')
+        glass(c, -9, -23, 18, 8)
+        flag(c, 5, -33, 0.55)
+      } else {
+        for (const x of [-10, 10]) {
+          block(c, x, -13, 10, 15, '#d7baf0', trim, '#52477e')
+          line(c, '#ffdd77', 2, x - 6, -25, x - 6, -12)
+        }
+        glass(c, -8, -14, 16, 7)
+      }
+      break
+    }
     case 'worker':
     case 'logger':
     case 'guard':
@@ -436,6 +466,7 @@ export function sprite(c: Ctx, kind: Sprite, variant = 0, stock = 100) {
     case 'tower':
     case 'wall':
     case 'forge':
+    case 'barracks':
     case 'beacon':
       building(c, kind)
       break

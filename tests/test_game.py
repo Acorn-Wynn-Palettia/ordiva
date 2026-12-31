@@ -4,7 +4,7 @@ from copy import deepcopy
 
 from ordiva.cards import FEE, PRESETS, Invalid, parse
 from ordiva.game import Game
-from ordiva.world import FULL, absolute, fresh, local, pos, region, room_id, route
+from ordiva.world import FULL, TIMES, absolute, fresh, local, pos, region, room_id, route
 
 
 class RulesTest(unittest.TestCase):
@@ -73,6 +73,7 @@ class RulesTest(unittest.TestCase):
             with self.assertRaisesRegex(Invalid, "friendly"):
                 self.sim.attack(gun, target)
             self.assertEqual(before, self.g)
+        self.sim.advance(TIMES["tower"])
         enemy = self.sim.add("raider", (2, 0), "0,0", side="wild")
         for _ in range(15):
             enemy["cool"] = 0
@@ -87,15 +88,15 @@ class RulesTest(unittest.TestCase):
     def test_real_game_victory(self):
         self.build("worker", 0, -1, "logger")
         for t in range(280):
-            if t == 6:
-                self.build("tower", 1, 0, "sentry")
             if t == 10:
+                self.build("tower", 1, 0, "sentry")
+            if t == 15:
                 self.build("forge", 1, 1, "foundry")
             if t == 35:
                 self.sim.run(
                     dict(op="recipe", name="Glass", credit=10, wood=1, value=15, room="0,0")
                 )
-            if t == 37:
+            if t == 58:
                 self.build("beacon", -1, 1)
             self.sim.run(dict(op="tick"))
             if self.g["state"] != "playing":
@@ -185,19 +186,20 @@ class RulesTest(unittest.TestCase):
         base = g["rooms"]["0,0"]
         base.update(wood=10, alloy=3)
         site = g["rooms"]["1,0"]
-        with self.assertRaisesRegex(Invalid, "survey"):
-            sim.run(dict(op="expand", room="1,0"))
         guard = sim.add("guard", (site["x"] - 1, site["y"]), "0,0")
-        sim.run(dict(op="expand", room="1,0"))
-        self.assertEqual(guard["home"], "1,0")
-        self.assertEqual(site["credit"], 80)
-        self.assertEqual(base["credit"], 270)
-        self.assertEqual(g["units"][site["core"]]["home"], "1,0")
+        with self.assertRaisesRegex(Invalid, "survey"):
+            sim.run(dict(op="expand", room="1,0", id=guard["id"]))
+        ship = sim.add("colonist", pos(site), "0,0")
+        with self.assertRaisesRegex(Invalid, "offline"):
+            sim.run(dict(op="expand", room="1,0", id=ship["id"]))
+        self.assertIsNone(site["core"])
+        self.assertEqual(base["credit"], 395)
 
     def test_batch_resolves_every_tick_and_reveals_intermediate_cells(self):
         single = fresh("peaceful", 3)
         sim = Game(single)
         sim.observe()
+        sim.add("beacon", (7, 1), "0,0")
         unit = sim.add("guard", (1, 0), "0,0")
         sim.run(dict(op="order", id=unit["id"], action="move", x=14, y=0))
         batched = deepcopy(single)

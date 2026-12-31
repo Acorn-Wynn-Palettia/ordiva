@@ -6,13 +6,14 @@ from .cards import check
 from .world import dist, pos
 
 RANGE = 8
+LOSS_DIVISOR = 20
 COSTS = {"credit": 1, "wood": 8, "alloy": 44, "chips": 32}
 
 
 def loss(price, hops):
     """Round once per shipment. Loss is paid in credits, never minted cargo."""
     value = sum(price.get(k, 0) * v for k, v in COSTS.items())
-    return (value * hops + 19) // 20
+    return (value * hops + LOSS_DIVISOR - 1) // LOSS_DIVISOR
 
 
 def delivered(price, hops):

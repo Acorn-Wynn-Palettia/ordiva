@@ -6,6 +6,8 @@ import {
   distance,
   keyOf,
   coverage,
+  link,
+  mobileKind,
   movable,
   roomOf,
   roomName,
@@ -293,9 +295,15 @@ export function Board(props: BoardProps) {
       const actor = selected && units.get(keyOf(selected))
       const visible = all.filter((u) => shown.has(roomOf(u)))
       const inReach = (a: Point, keys: 'sight' | 'range') =>
-        all.some((u) => u.side === 'me' && distance(a, u) <= (rules.plans[u.kind][keys] ?? -1))
+        all.some(
+          (u) =>
+            u.side === 'me' &&
+            !u.job &&
+            (keys === 'sight' || u.online) &&
+            distance(a, u) <= (rules.plans[u.kind][keys] ?? -1)
+        )
       const blockers = new Set([...units.keys(), ...tiles.keys()])
-      if (build && build.kind !== 'worker' && build.kind !== 'guard') {
+      if (build && !mobileKind(build.kind)) {
         // Preserve the last dock in the placement preview just as Game.build does.
         for (const base of own.filter((u) => u.kind === 'core')) {
           const docks = [
@@ -331,17 +339,23 @@ export function Board(props: BoardProps) {
         }
         if (layer === 'defense' && inReach(cell, 'range'))
           diamond(c, '#f398374d', 47, 23, 0, '#fff39c96')
+        if (layer === 'signal') {
+          const relay = link(g, rules, cell)
+          diamond(c, !relay ? '#0a294689' : relay.hops ? '#11e5d66e' : '#bbff637a', 47.6, 23.7)
+        }
         if (layer === 'vision')
           diamond(c, inReach(cell, 'sight') ? '#4ff6e34a' : '#103f516b', 47.6, 23.7)
         if (
           actor &&
           actor.side === 'me' &&
+          actor.online &&
+          !actor.job &&
           !build &&
           layer === 'nature' &&
           distance(actor, cell) <= (rules.plans[actor.kind].range || 0)
         )
           diamond(c, '#fcad3252', 46, 23, 0, '#fff1ac9c')
-        if (!['nature', 'traffic', 'defense', 'vision'].includes(layer)) {
+        if (!['nature', 'traffic', 'defense', 'vision', 'signal'].includes(layer)) {
           const match =
             tile &&
             ((tile.kind === 'tree' && layer === 'wood') ||
@@ -370,7 +384,7 @@ export function Board(props: BoardProps) {
           const [ax, ay] =
             old && distance(old, unit) === 1 ? project(old.x - unit.x, old.y - unit.y) : [0, 0]
           c.translate(ax * (1 - motion), ay * (1 - motion))
-          const size = unit.kind === 'worker' || unit.kind === 'guard' || unit.side === 'wild' ? 20 : 37
+          const size = movable(unit) || unit.side === 'wild' ? 20 : 37
           oval(c, '#274c443e', 2, 3, size * 1.2, size * 0.43)
           oval(c, '#153c4452', 0, 1, size, size * 0.4)
           if (unit.side !== 'me' || picked)
@@ -378,7 +392,24 @@ export function Board(props: BoardProps) {
         }
         c.restore()
       }
-      if (layer !== 'defense' && layer !== 'vision') {
+      // Only draw live parent edges. A cycle that loses its last root goes dark.
+      if (layer === 'signal' || layer === 'nature' || build) {
+        c.save()
+        for (const node of g.network) {
+          const parent = node.parent && g.units[node.parent]
+          if (!parent || !shown.has(roomOf(node)) || !shown.has(roomOf(parent))) continue
+          const [ax, ay] = project(parent.x, parent.y),
+            [bx, by] = project(node.x, node.y)
+          const bold = layer === 'signal' || build || actor?.id === node.id || actor?.id === parent.id
+          c.globalAlpha = bold ? 1 : 0.77
+          line(c, '#105561', bold ? 6 : 4, ax, ay - 12, bx, by - 12)
+          line(c, '#5cf9e5', bold ? 3 : 1.8, ax, ay - 12, bx, by - 12)
+          const f = (t * 0.43 + 0.5) % 1
+          oval(c, '#fffde1', ax + f * (bx - ax), ay - 12 + f * (by - ay), bold ? 4 : 2.5)
+        }
+        c.restore()
+      }
+      if (layer !== 'defense' && layer !== 'vision' && layer !== 'signal') {
         const routes = actor && !visible.includes(actor) ? [...visible, actor] : visible
         for (const u of routes) {
           if (!u.path.length || u.side !== 'me') continue
@@ -432,10 +463,12 @@ export function Board(props: BoardProps) {
             py += y * (1 - motion)
           }
           c.translate(px, py)
-          const mobile = u.kind === 'worker' || u.kind === 'guard' || u.side === 'wild'
+          const mobile = movable(u) || u.side === 'wild'
           if (mobile) c.translate(0, Math.sin(t * 3 + Number(u.id)) * 1.6 - 2)
-          if (u.kind === 'beacon') glow(c, '#36ffcbab', 0, -67, 80)
-          paint(c, unitSprite(u, g))
+          if (u.job) c.globalAlpha *= 0.54
+          if (u.kind === 'beacon' && (u.side !== 'me' || u.online) && !u.job)
+            glow(c, '#36ffcbab', 0, -67, 80)
+          paint(c, u.job?.kind === 'core' ? 'core' : unitSprite(u, g))
           if (u.kind === 'forge' && u.cool)
             for (let i = 0; i < 3; i++) {
               const f = (t * 0.6 + i / 3) % 1
@@ -497,6 +530,9 @@ export function Board(props: BoardProps) {
         const height = {
           worker: 46,
           guard: 46,
+          colonist: u.job?.kind === 'core' ? 73 : 60,
+          freighter: 46,
+          barracks: 73,
           wall: 43,
           core: 73,
           raider: 50,
@@ -505,6 +541,19 @@ export function Board(props: BoardProps) {
           forge: 63,
           tower: 73,
         }[u.kind]
+        if (u.side === 'me') {
+          if (u.job) {
+            const done = 1 - u.job.left / rules.times[u.job.kind]
+            box(c, ink, x - 24, y + 10, 48, 8, 4)
+            if (done > 0) box(c, u.online ? '#ffdf70' : '#f59a77', x - 22, y + 12, 44 * done, 4, 2)
+            badge(c, x, y - height - 10, String(u.job.left), ink, '#ffeb9b')
+          }
+          if (!u.online) badge(c, x, y - height - (u.job ? 28 : 12), '×', '#fff', '#bc443a')
+          else if (layer === 'signal' && !u.job) {
+            const node = g.network.find((n) => n.id === u.id)
+            if (node) badge(c, x, y - height - 12, String(node.hops), '#e5fffa', '#02645e')
+          }
+        }
         if (u.side !== 'me' || u.hp < hp || (selected && same(selected, u))) {
           const py = y - height
           box(c, ink, x - 22, py, 44, 7, 4)
@@ -514,7 +563,7 @@ export function Board(props: BoardProps) {
         if (
           u.side === 'me' &&
           u.kind === 'core' &&
-          !['nature', 'traffic', 'vision', 'defense'].includes(layer)
+          !['nature', 'traffic', 'vision', 'defense', 'signal'].includes(layer)
         ) {
           const qty =
             layer === 'credit'
@@ -526,7 +575,7 @@ export function Board(props: BoardProps) {
                   : room.custom[layer.slice(7)] || 0
           badge(c, x, y - 69, String(qty), '#fff', ink)
         }
-        if (layer === 'traffic' && u.side === 'me' && (u.kind === 'worker' || u.kind === 'guard'))
+        if (layer === 'traffic' && u.side === 'me' && movable(u))
           badge(c, x, y - 52, String(u.fuel), '#fff3ae', ink)
         c.restore()
       }

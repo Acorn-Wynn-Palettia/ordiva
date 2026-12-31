@@ -36,6 +36,9 @@ import {
 import { ChipWorks, Cost, Icon, Modal, NumberField, Tool, cardName, useUI } from './ui'
 import {
   distance,
+  link,
+  shipping,
+  carrier,
   keyOf,
   local,
   movable,
@@ -294,10 +297,10 @@ export function Settings({
           <>
             <div className="row">
               <RotateCcw size={18} />
-              <strong className="grow">{t('offline')}</strong>
+              <strong className="grow">{t('awayOption')}</strong>
               <button
                 className="toggle"
-                aria-label={t('offline')}
+                aria-label={t('awayOption')}
                 aria-pressed={d.away}
                 onClick={() => send({ op: 'away', enabled: !d.away })}
               >
@@ -459,7 +462,7 @@ export function Lab({ room, automate }: { room: Room; automate: (u: Unit, name: 
                     </select>
                   </label>
                 ) : (
-                  <p>{t('needForge')}</p>
+                  <p>{t('forgeFirst')}</p>
                 )}
                 {forge && <small>{t('forgeAutomation')}</small>}
               </div>
@@ -519,7 +522,10 @@ export function WorldMap({ room, go, locate, dispatch, active, ordering }: MapPr
   const mobile = Object.values(g.units).filter((u) => u.side === 'me' && movable(u))
   const sites = Object.values(g.rooms).filter((r) => !r.core && !r.enemy)
   const [target, setTarget] = useState('')
-  const ranger = active?.side === 'me' && active.kind === 'guard' ? active : undefined
+  const ranger =
+    active?.side === 'me' && !active.job && active.online && (active.kind === 'guard' || carrier(active))
+      ? active
+      : undefined
   if (ranger) sites.sort((a, b) => distance(a, ranger) - distance(b, ranger))
   const destination =
     sites.find((s) => s.id === target) || sites.find((s) => s.id === room.id) || sites[0]
@@ -613,7 +619,7 @@ export function WorldMap({ room, go, locate, dispatch, active, ordering }: MapPr
         </div>
         {!single && (
           <div className="stack mapRoster">
-            {ranger && g.enemyCapital && g.state === 'playing' && (
+            {ranger?.kind === 'guard' && g.enemyCapital && g.state === 'playing' && (
               <div className="subpanel stack">
                 {Object.values(g.rooms)
                   .filter((r) => r.enemy)
@@ -703,6 +709,7 @@ export function LayersDialog({ layer, setLayer }: { layer: string; setLayer: (s:
           'nature',
           'traffic',
           'vision',
+          'signal',
           'defense',
           'credit',
           'wood',
@@ -774,6 +781,62 @@ export function Outcome({ reset }: { reset: () => void }) {
   )
 }
 
+function Hold({ u, room }: { u: Unit; room: Room }) {
+  const { d, t, send, notify } = useUI()
+  const [preset, set] = useState('half')
+  const { rules } = d
+  const used = Object.entries(u.freight).reduce((sum, [k, v]) => sum + v * rules.weights[k], 0)
+  const dock = room.core && !room.enemy && distance(u, room) <= rules.deployReach
+  const contents = (items: Record<string, number>) =>
+    Object.entries(items)
+      .filter(([, v]) => v > 0)
+      .map(([k, n]) => t(k === 'chips' ? 'chip' : k) + ' ' + n)
+      .join(' · ')
+  async function move(op: string) {
+    const response = await send({ op, id: u.id, room: room.id, preset })
+    if (response) notify(t(op === 'unload' ? 'unloadedCargo' : 'loadedCargo'))
+  }
+  return (
+    <div className="subpanel stack tight">
+      <div className="row">
+        <b className="grow">{t('cargo')}</b>
+        {used} / {rules.hold}
+      </div>
+      <progress max={rules.hold} value={used} />
+      {used > 0 && <small>{contents(u.freight)}</small>}
+      {u.online &&
+        !u.job &&
+        (dock ? (
+          <>
+            <select aria-label={t('manifest')} value={preset} onChange={(e) => set(e.target.value)}>
+              {Object.keys(rules.loads).map((k) => (
+                <option value={k} key={k}>
+                  {t('load_' + k)}
+                </option>
+              ))}
+            </select>
+            <small>
+              {t('upTo')} {contents(rules.loads[preset])}
+            </small>
+            <div className="row buttons">
+              <button
+                className="primary"
+                disabled={used >= rules.hold}
+                onClick={() => move('loadCargo')}
+              >
+                {t('loadCargo')}
+              </button>
+              <button className="soft" disabled={!used} onClick={() => move('unload')}>
+                {t('unloadCargo')}
+              </button>
+            </div>
+          </>
+        ) : (
+          <small>{t('nearBase')}</small>
+        ))}
+    </div>
+  )
+}
 export function Inspector({
   cell,
   u,
@@ -816,10 +879,20 @@ export function Inspector({
   const label = u && u.cards[0] === 'logger' ? 'logger' : kind
   const command = (op: string) => send({ op, id })
   const prices = d.rules.prices
-  const atSite = !r.core && same(cell, r)
-  const surveyor = u?.side === 'me' && u.kind === 'guard' && distance(u, r) <= 2
+  const surveyor = u?.side === 'me' && u.kind === 'colonist' && u.online && !u.job && distance(u, r) <= 2
   const home = u && g.rooms[u.home]
-  const supply = u && home ? Math.min(home.credit, d.rules.fuel - u.fuel) : 0
+  const node = u && own ? link(g, d.rules, u) : undefined
+  const payer = node && g.rooms[node.home]
+  const hops = node?.hops || 0
+  const supply =
+    u && payer
+      ? Math.min(
+          Math.floor((payer.credit * d.rules.lossDivisor) / (d.rules.lossDivisor + hops)),
+          d.rules.fuel - u.fuel
+        )
+      : 0
+  const repair = u && own && Object.values(g.rooms).find((base) => base.repair?.id === u.id)
+  const charge = (credit: number) => credit + shipping(d.rules, hops, { credit })
   return (
     <aside className="inspector surface" aria-label={t('detail')}>
       <div className="row inspectorHead">
@@ -865,21 +938,20 @@ export function Inspector({
             )}
           </div>
         )}
-        {!r.enemy && !r.core && (surveyor || (atSite && (!u || (own && movableUnit)))) && (
+        {!r.enemy && !r.core && surveyor && (
           <div className="stack tight">
             <button
               className="primary"
               onClick={async () => {
-                if (await send({ op: 'expand', room: r.id, id: surveyor ? u?.id : undefined })) {
-                  exit()
-                  notify(t('settled'))
+                if (await send({ op: 'expand', room: r.id, id: u?.id })) {
+                  notify(t('queued', t('core'), d.rules.times.core))
                 }
               }}
             >
               <Flag size={16} />
               {t('expand')} <Cost price={prices.expand} />
             </button>
-            <small>{t('settlementChips', d.rules.outpostChips)}</small>
+            <small>{t('settlementStock', d.rules.plans.worker.credit!, d.rules.times.core)}</small>
           </div>
         )}
         {u && plan && (
@@ -926,7 +998,7 @@ export function Inspector({
                 {t('sight')}
               </span>
               <b>{plan.sight}</b>
-              {own && hasCards && (
+              {own && (hasCards || movableUnit) && (
                 <>
                   <span>
                     <Play />
@@ -940,13 +1012,37 @@ export function Inspector({
               )}
             </div>
             {own && (
+              <div className="stack tight">
+                <small className={u.online ? 'linkState' : 'danger'}>
+                  {u.online && payer ? t('connected', roomName(payer), hops) : t('offline')}
+                </small>
+                {u.job && (
+                  <>
+                    <b>{t('progressTicks', t(u.job.kind), u.job.left, d.rules.times[u.job.kind])}</b>
+                    <progress
+                      max={d.rules.times[u.job.kind]}
+                      value={d.rules.times[u.job.kind] - u.job.left}
+                    />
+                    <small>{t('producerName', u.job.producer)}</small>
+                  </>
+                )}
+                {repair && <small>{t('repairing', roomName(repair), repair.repair!.left)}</small>}
+              </div>
+            )}
+            {own && carrier(u) && <Hold u={u} room={r} />}
+            {own && !u.job && u.online && (
               <>
                 {u.kind === 'core' && <ChipWorks room={r} />}
                 {u.kind === 'forge' && (
                   <button className="soft" disabled={!!u.cool} onClick={() => command('smelt')}>
                     <Anvil size={16} />
                     {t('smelt')}
-                    <Cost price={prices.smelt} />
+                    <Cost
+                      price={{
+                        ...prices.smelt,
+                        credit: prices.smelt.credit + shipping(d.rules, hops, prices.smelt),
+                      }}
+                    />
                   </button>
                 )}
                 {hasCards && (
@@ -1009,7 +1105,7 @@ export function Inspector({
                     {t('return')}
                   </button>
                 )}
-                {movableUnit && home && u.fuel < d.rules.fuel && (
+                {movableUnit && payer && u.fuel < d.rules.fuel && (
                   <button
                     className="soft"
                     disabled={!supply}
@@ -1019,13 +1115,14 @@ export function Inspector({
                     }}
                   >
                     <Route size={16} />
-                    {t('supplyFrom', roomName(home))}
-                    <Cost price={{ credit: supply }} />
+                    {t('supplyFrom', roomName(payer))}
+                    <Cost price={{ credit: charge(supply) }} />
                   </button>
                 )}
-                {u.hp < plan.hp && (
-                  <button className="soft" onClick={() => command('repair')}>
-                    {t('repair')} <Cost price={prices.repair} />
+                {u.hp < plan.hp && !repair && (
+                  <button className="soft" disabled={!!payer?.repair} onClick={() => command('repair')}>
+                    {payer?.repair ? t('repairBusy') : t('repair', d.rules.repairHP, d.rules.repairTime)}{' '}
+                    <Cost price={{ credit: charge(prices.repair.credit) }} />
                   </button>
                 )}
                 {(!d.lan?.guest || g.mode === 'duel') &&
