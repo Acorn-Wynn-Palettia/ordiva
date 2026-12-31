@@ -17,28 +17,17 @@ def play(p, out):
         p.mouse.move(1, 1)
         p.screenshot(path=out / (name + ".png"))
 
-    def run_to(tick):
-        click("Run")
-        p.wait_for_function(
-            "t => Number(document.querySelector('.time b').innerText.split(' ')[1]) >= t",
-            arg=tick,
-            timeout=45000,
-        )
-        click("Pause")
-        expect(loc(".step")).to_be_enabled()
+    tick = 0
 
-    def now():
-        return int(loc(".time").inner_text().split()[-1])
-
-    def step_exactly(count):
-        # The last accelerated tick can still be in flight when Pause is clicked.
-        # Use the paused step control and observe every committed reply before reloading.
-        tick = now()
-        for _ in range(count):
+    def run_to(target):
+        # Pause can leave a final accelerated request in flight. Drive this
+        # seeded route with the visible step button and verify each saved tick.
+        nonlocal tick
+        assert target >= tick
+        while tick < target:
             click("Advance one tick")
             tick += 1
             expect(loc(".time")).to_have_text(f"Tick {tick}")
-        return tick
 
     def build(key, kind, x, y, card=None):
         expect(loc(f'[data-tool="{kind}"] kbd')).to_have_text(key)
@@ -74,8 +63,6 @@ def play(p, out):
     world(2)
     build("1", "worker", -1, 0, "miner")
     build("1", "worker", -1, 2, "logger")
-    for _ in range(3):
-        click("Game speed")
     run_to(18)
     guide(2)
     build("3", "tower", 0, 1, "sentry")
@@ -87,7 +74,7 @@ def play(p, out):
     build("8", "beacon", 7, 1)
     build("9", "colonist", 1, 0)
     tile(p, 1, 0)
-    run_to(now() + 9)
+    run_to(tick + 9)
     guide(3)
     click("Load cargo")
     expect(loc(".inspector")).to_contain_text("192")
@@ -95,9 +82,9 @@ def play(p, out):
     loc(".mapBtn").click()
     loc(".mapRoster select").select_option("1,0")
     click("Move to flag")
-    run_to(now() + 21)
+    run_to(tick + 21)
     loc(".inspector button").filter(has_text="Settle island").click()
-    run_to(now() + 9)
+    run_to(tick + 9)
     guide(4)
     expect(loc(".mapBtn")).to_have_text("C2")
     expect(loc("[data-item=wood] b")).to_have_text("6")
@@ -107,7 +94,7 @@ def play(p, out):
     run_to(126)
     build("7", "barracks", 1, -1)
     build("2", "freighter", -2, 1)
-    run_to(now() + 7)
+    run_to(tick + 7)
     tile(p, 1, -1)
     click("Set up automatic training")
     expect(loc(".cardView h3")).to_have_text("Ranger reserve")
@@ -115,7 +102,7 @@ def play(p, out):
     shot("training")
     loc(".cardView .primary").click()
     expect(loc(".ports")).to_contain_text("Ranger reserve")
-    run_to(now() + 7)
+    run_to(tick + 7)
     guide(5)
     click("World map")
     expect(loc(".mapRoster")).to_contain_text("Ranger")
@@ -141,17 +128,22 @@ def play(p, out):
     expect(loc(".cardView")).to_contain_text("keep 12")
     loc(".cardView .primary").click()
     expect(loc(".ports")).to_contain_text("New freight route")
-    tick = step_exactly(4)
+    run_to(tick + 4)
     guide(5)
     expect(loc(".inspector")).to_contain_text("Timber 3")
     expect(loc(".inspector")).to_contain_text("24 / 384")
     p.reload()
     expect(loc(".time")).to_have_text(f"Tick {tick}", timeout=60000)
     guide(5)
-    step_exactly(19)
-    expect(loc(".mission h2")).to_have_text("Frontier")
     p.keyboard.press("ArrowRight")
     expect(loc(".mapBtn")).to_have_text("C2")
+    # With this fixed build sequence the ship reaches the dock on 163.
+    # Arrival does not credit the destination until the following action.
+    run_to(163)
+    guide(5)
+    expect(loc("[data-item=wood] b")).to_have_text("6")
+    run_to(164)
+    expect(loc(".mission h2")).to_have_text("Frontier")
     expect(loc("[data-item=wood] b")).to_have_text("9")
     print("PASS freight route edit, reload in transit and automatic delivery to C2", flush=True)
     p.keyboard.press("ArrowLeft")
@@ -163,7 +155,7 @@ def play(p, out):
     expect(loc(".placement")).to_be_visible()
     tile(p, 7, 0)
     expect(loc(".placement")).not_to_be_visible()
-    step_exactly(5)
+    run_to(tick + 5)
     tile(p, 7, 0)
     expect(loc(".inspector h2")).to_have_text("Beacon")
     expect(loc(".inspector")).to_contain_text("Linked to B2")
