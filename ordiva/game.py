@@ -19,6 +19,7 @@ from .cards import (
     parse,
     validate,
 )
+from .network import RANGE, Network, delivered, loss
 from .world import (
     BATTLES,
     BLUEPRINTS,
@@ -56,6 +57,7 @@ from .world import (
 
 RULES = {
     "plans": BLUEPRINTS,
+    "signal": RANGE,
     "prices": PRICES,
     "defaults": DEFAULT_CARD,
     "queries": QUERIES,
@@ -104,6 +106,7 @@ class Game:
         self.radius = g["radius"]
         self.blocks = set(self.at) | set(self.tiles)
         self.fixed = set(self.tiles) | {p for p, u in self.at.items() if u["kind"] not in MOBILE}
+        self.networks = {}
         self.other = None
         self._bind(side)
         if g["mode"] in BATTLES:
@@ -116,6 +119,16 @@ class Game:
         self.side = side
         self.team = account(self.g, side)
         self.seen = set(self.team["seen"])
+
+    @property
+    def net(self):
+        if self.side not in self.networks:
+            self.networks[self.side] = Network(self.g, self.side)
+        return self.networks[self.side]
+
+    def managed(self, u):
+        check(not u.get("job"), "building")
+        check(self.net.live(u), "offline")
 
     def event(self, code, n=0, origin=None, *, side=None):
         log = account(self.g, side or self.side)["log"]
@@ -161,6 +174,8 @@ class Game:
     def add(self, kind, p, home, key=None, side=None):
         check(inside(p, self.radius) and p not in self.blocks, "occupied")
         u = add_unit(self.g, kind, *p, home, key, side or self.side)
+        if kind in ("core", "beacon"):
+            self.networks.clear()
         self.at[p] = u
         self.blocks.add(p)
         if kind not in MOBILE:
@@ -168,6 +183,8 @@ class Game:
         return u
 
     def remove(self, u):
+        if u["kind"] in ("core", "beacon"):
+            self.networks.clear()
         del self.units[u["id"]]
         del self.at[pos(u)]
         self.blocks.remove(pos(u))
@@ -218,23 +235,8 @@ class Game:
         room = self.room(rid)
         kind = cmd.get("kind")
         check(type(kind) is str and kind in BLUEPRINTS and kind not in ("core", *WILD))
-        check(self.radius == HALF or f"{p[0]},{p[1]}" in self.seen, "fog")
-        if kind in MOBILE:
-            check(
-                dist(pos(room), p) <= DEPLOY_REACH
-                or any(
-                    u["kind"] == "beacon"
-                    and u["home"] == rid
-                    and u["side"] == self.side
-                    and dist(pos(u), p) <= DEPLOY_REACH
-                    for u in self.units.values()
-                ),
-                "nearBase",
-            )
-        else:
-            # A beacon projects persistent coverage. A scout can survey the same
-            # ground instead. Map memory alone cannot probe hidden occupants.
-            check(self.radius == HALF or p in sight(self.g, self.side), "needSight")
+        check(self.radius == HALF or p in sight(self.g, self.side), "needSight")
+        hops = self.net.hops(p, rid)
         check(p not in self.blocks, "occupied")
         self.check_space()
         if kind not in MOBILE:
@@ -247,15 +249,11 @@ class Game:
                 and (n not in self.at or self.at[n]["kind"] in MOBILE)
             ]
             check(free, "lastDock")
-        if kind == "beacon":
-            check(
-                not any(u["kind"] == kind and u["home"] == rid for u in self.units.values()),
-                "oneBeacon",
-            )
         key = cmd.get("card")
         if key is not None:
             self.card(key, kind, room)
-        pay(self.team, room, BLUEPRINTS[kind])
+        price = delivered({**BLUEPRINTS[kind], "chips": FEE if key else 0}, hops)
+        pay(self.team, room, price)
         if kind in MOBILE:
             self.team["stats"]["spent"] -= FULL
         if key:
@@ -280,6 +278,7 @@ class Game:
                 target = u["kind"]
             room = self.room(u["home"])
             self.card(key, target, room)
+            pay(self.team, room, delivered({"chips": FEE}, self.net.hops(pos(u))))
             room["chips"] -= FEE
         u["cards"][slot] = key
         if slot == 0:
@@ -337,10 +336,10 @@ class Game:
         }
         self.event("defined")
 
-    def craft(self, op, room, name=None):
+    def craft(self, op, room, name=None, *, hops=0):
         if op == "smelt":
             check(room["alloy"] < STOCK_LIMIT, "limit")
-            pay(self.team, room, PRICES[op])
+            pay(self.team, room, delivered(PRICES[op], hops))
             room["alloy"] += 1
             self.team["stats"]["forged"] += 1
             self.fx("alloy", room, 1)
@@ -355,7 +354,7 @@ class Game:
             current = room["custom"].get(name, 0)
             if op == "make":
                 check(current < STOCK_LIMIT, "limit")
-                pay(self.team, room, spec)
+                pay(self.team, room, delivered(spec, hops))
                 room["custom"][name] = current + 1
             else:
                 # Scrapping recovers half the nominal value, less one handling fee.
@@ -380,9 +379,11 @@ class Game:
             self.craft("chips", room)
 
     def repair(self, u, room):
-        check(u["home"] == room["id"] and room_id(*pos(u)) == room["id"], "noBase")
+        self.managed(u)
+        node = self.net.channel(pos(u))
+        room = self.room(node["home"])
         check(u["hp"] < max_hp(u), "full")
-        pay(self.team, room, PRICES["repair"])
+        pay(self.team, room, delivered(PRICES["repair"], node["hops"]))
         n = min(40, max_hp(u) - u["hp"])
         u["hp"] += n
         self.fx("mend", u, n)
@@ -424,6 +425,7 @@ class Game:
             return self.expand(cmd)
         else:
             u = self.own(cmd.get("id"))
+            self.managed(u)
             room = self.room(u["home"])
             if op == "load":
                 self.load_card(cmd, u)
@@ -433,8 +435,9 @@ class Game:
             elif op == "supply":
                 check(u["kind"] in ("worker", "guard"), "wrongKind")
                 check(u["fuel"] < FULL, "full")
-                check(room["credit"] > 0, "needCredit")
-                return self.refuel(u, room)
+                n = self.refuel(u, room)
+                check(n > 0, "needCredit")
+                return n
             elif op == "repair":
                 self.repair(u, room)
             elif op == "scrap":
@@ -443,13 +446,17 @@ class Game:
                 refund = (
                     BLUEPRINTS[u["kind"]]["credit"] - (FULL if u["kind"] in MOBILE else 0)
                 ) // 3
-                room["credit"] = min(CAPACITY, room["credit"] + refund - 1)
+                room["credit"] = min(
+                    CAPACITY,
+                    room["credit"]
+                    + max(0, refund - loss({"credit": refund}, self.net.hops(pos(u))) - 1),
+                )
                 self.team["stats"]["spent"] += 1
                 self.remove(u)
             elif op == "smelt":
                 check(u["kind"] == "forge", "wrongKind")
                 check(not u["cool"], "busy")
-                self.craft(op, room)
+                self.craft(op, room, hops=self.net.hops(pos(u), u["home"]))
                 u["cool"] = 6
             elif op == "attack":
                 key = cmd.get("target")
@@ -476,6 +483,16 @@ class Game:
         if action == "assault":
             check(u["kind"] == "guard" and self.g["mode"] in BATTLES, "capability")
             check(u["fuel"] >= 2, "reserve")
+            reach = BLUEPRINTS["guard"]["range"]
+            check(
+                any(
+                    (p[0] + dx, p[1] + dy) in self.net.cover
+                    for dx in range(-reach, reach + 1)
+                    for dy in range(-reach, reach + 1)
+                    if abs(dx) + abs(dy) <= reach
+                ),
+                "offline",
+            )
             # A ground order, never a lock on an unseen or moving opponent.
             u.update(order={"action": action, "x": p[0], "y": p[1]}, path=[], status=action)
             return
@@ -491,6 +508,7 @@ class Game:
             )
             check(self.radius == HALF or f"{p[0]},{p[1]}" in self.seen, "fog")
             goals = set(neighbors(p))
+        check(any(t in self.net.cover for t in goals), "offline")
         path, _ = self.journey(u, goals, room, 1 if action == "move" else 3)
         u.update(order={"action": action, "x": p[0], "y": p[1]}, path=path, status=action)
 
@@ -542,20 +560,35 @@ class Game:
         return u["id"]
 
     def path(self, u, targets, limit=None):
-        return route(pos(u), targets, self.blocks, self.radius, limit=limit)
+        return route(
+            pos(u),
+            targets,
+            self.blocks,
+            self.radius,
+            limit=limit,
+            allowed=None if u["side"] == "wild" else self.net.cover,
+        )
 
     def return_path(self, u, start, room):
-        return route(start, set(neighbors(pos(room))), self.blocks - {pos(u)}, self.radius)
+        return route(
+            start,
+            set(neighbors(pos(room))),
+            self.blocks - {pos(u)},
+            self.radius,
+            allowed=self.net.cover,
+        )
 
     def journey(self, u, goals, room, fees):
         """Try a live path, then see whether traffic alone prevents the trip."""
         back = None
         for blocks in (self.blocks, self.fixed):
-            path = route(pos(u), goals, blocks, self.radius)
+            path = route(pos(u), goals, blocks, self.radius, allowed=self.net.cover)
             if path is None:
                 continue
             end = path[-1] if path else pos(u)
-            back = route(end, set(neighbors(pos(room))), self.fixed, self.radius)
+            back = route(
+                end, set(neighbors(pos(room))), self.fixed, self.radius, allowed=self.net.cover
+            )
             if back is None:
                 continue
             cost = len(path) + len(back) + fees
@@ -579,6 +612,8 @@ class Game:
         check(dest not in self.fixed, "noPath")
         check(dest not in self.blocks, "trafficWait")
         if u["side"] != "wild":
+            self.managed(u)
+            check(dest in self.net.cover, "offline")
             check(u["fuel"] > 0, "reserve")
             u["fuel"] -= 1
             self.team["stats"]["spent"] += 1
@@ -609,21 +644,31 @@ class Game:
             u["order"] = None
 
     def refuel(self, u, room):
-        n = min(FULL - u["fuel"], room["credit"])
-        room["credit"] -= n
+        self.managed(u)
+        node = self.net.channel(pos(u))
+        payer = self.room(node["home"])
+        hops = node["hops"]
+        n = min(FULL - u["fuel"], payer["credit"] * 20 // (20 + hops))
+        fee = loss({"credit": n}, hops)
+        payer["credit"] -= n + fee
+        self.team["stats"]["spent"] += fee
         u["fuel"] += n
         return n
 
     def home(self, u, room):
         path = self.return_path(u, pos(u), room)
         if path is None:
-            direct = route(pos(u), set(neighbors(pos(room))), self.fixed, self.radius)
+            direct = route(
+                pos(u), set(neighbors(pos(room))), self.fixed, self.radius, allowed=self.net.cover
+            )
             raise Invalid("trafficWait" if direct is not None else "noPath")
         if not path:
             self.dock(u, room)
             return
         if len(path) + int(bool(u["cargo"])) > u["fuel"]:
-            direct = route(pos(u), set(neighbors(pos(room))), self.fixed, self.radius)
+            direct = route(
+                pos(u), set(neighbors(pos(room))), self.fixed, self.radius, allowed=self.net.cover
+            )
             if len(direct) + int(bool(u["cargo"])) <= u["fuel"] and self.g["tick"] % 4:
                 # Hold the short route briefly. At each rescue interval take
                 # the live detour even if it will require a tow further along.
@@ -714,8 +759,14 @@ class Game:
         check(u["id"] in self.units and target["id"] in self.units, "missing")
         check(dist(pos(u), pos(target)) <= BLUEPRINTS[kind]["range"], "tooFar")
         check(not u["cool"], "busy")
+        if u["side"] != "wild":
+            self.managed(u)
         if kind == "tower":
-            pay(self.team, self.room(u["home"]), {"credit": 2})
+            pay(
+                self.team,
+                self.room(u["home"]),
+                delivered({"credit": 2}, self.net.hops(pos(u), u["home"])),
+            )
         elif kind == "guard":
             check(u["fuel"] >= 2, "reserve")
             u["fuel"] -= 2
@@ -812,7 +863,9 @@ class Game:
         reach = BLUEPRINTS[u["kind"]]["range"]
         enemy = min(enemies, key=lambda e: dist(pos(u), pos(e)), default=None)
         if u["kind"] == "guard":
-            back = route(pos(u), set(neighbors(pos(room))), self.fixed, self.radius)
+            back = route(
+                pos(u), set(neighbors(pos(room))), self.fixed, self.radius, allowed=self.net.cover
+            )
             if back is not None and u["fuel"] <= len(back) + 4:
                 self.home(u, room)
                 return
@@ -883,6 +936,7 @@ class Game:
             u.update(status="watching", path=[])
 
     def act(self, u):
+        self.managed(u)
         room = self.room(u["home"])
         if u["order"]:
             order = u["order"]
@@ -927,8 +981,9 @@ class Game:
             v
             for v in self.units.values()
             if v["side"] == u["side"]
-            and v["home"] == u["home"]
-            and room_id(*pos(v)) == u["home"]
+            and not v.get("job")
+            and self.net.live(v)
+            and self.net.channel(pos(v))["home"] == u["home"]
             and v["hp"] < max_hp(v)
         ]
 
@@ -963,7 +1018,7 @@ class Game:
             self.repair(min(damaged, key=lambda v: v["hp"] / max_hp(v)), room)
             u.update(cool=5, status="mend")
         elif op in ("smelt", "make") and not u["cool"]:
-            self.craft(op, room, row.get("recipe"))
+            self.craft(op, room, row.get("recipe"), hops=self.net.hops(pos(u), u["home"]))
             u.update(cool=6, status=op)
         elif not u["cool"]:
             u.update(status="wait", path=[])
@@ -1038,6 +1093,11 @@ class Game:
                 break
             if u["id"] not in self.units:
                 continue
+            if u["side"] != "wild":
+                controller = self if u["side"] == self.side else self.other
+                if not controller.net.live(u):
+                    u.update(status="offline", path=[], trace=[])
+                    continue
             u["cool"] = max(0, u["cool"] - 1)
             try:
                 if u["side"] == "wild":

@@ -66,7 +66,7 @@ def sight(g, side):
     radius = g["radius"]
     result = set()
     for u in g["units"].values():
-        if u["side"] != side:
+        if u["side"] != side or u.get("job"):
             continue
         x, y = pos(u)
         r = BLUEPRINTS[u["kind"]]["sight"]
@@ -111,14 +111,18 @@ def inside(p, radius):
     return max(abs(p[0]), abs(p[1])) <= radius
 
 
-def route(start, targets, blocks, radius, *, limit=None, room=None):
+def route(start, targets, blocks, radius, *, limit=None, room=None, allowed=None):
     """BFS to a free target cell, returning steps without the start.
 
     The empty route means already there. None means unreachable.
     """
     if start in targets:
         return []
-    targets = {p for p in targets if inside(p, radius) and p not in blocks}
+    targets = {
+        p
+        for p in targets
+        if inside(p, radius) and p not in blocks and (allowed is None or p in allowed)
+    }
     if not targets:
         return None
     via = {start: None}
@@ -129,6 +133,8 @@ def route(start, targets, blocks, radius, *, limit=None, room=None):
             continue
         for cell in neighbors(p):
             if cell in via or cell in blocks or not inside(cell, radius):
+                continue
+            if allowed is not None and cell not in allowed:
                 continue
             if room is not None and room_id(*cell) != room:
                 continue

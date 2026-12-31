@@ -7,6 +7,7 @@ from . import VERSION
 from .backup import export_save, restore_save
 from .cards import PRESETS, check, integer
 from .game import RULES, Game
+from .network import Network
 from .world import (
     BATTLES,
     HALF,
@@ -46,7 +47,7 @@ def load(serialized):
     return book
 
 
-def player_view(g, side="me"):
+def _visible(g, side):
     if g["radius"] == HALF:
         return g
     team = account(g, side)
@@ -115,6 +116,17 @@ def player_view(g, side="me"):
         view["effects"].append(fx)
     if side != "me":
         view["state"] = {"won": "lost", "lost": "won"}.get(g["state"], g["state"])
+    return view
+
+
+def player_view(g, side="me"):
+    view = dict(_visible(g, side))
+    net = Network(g, side)
+    view["network"] = net.nodes
+    view["units"] = {
+        uid: {**u, "online": net.live(u)} if u["side"] == "me" else u
+        for uid, u in view["units"].items()
+    }
     return view
 
 
