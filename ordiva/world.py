@@ -1,11 +1,13 @@
 """World generation, room transforms and four-way navigation."""
 
 from collections import deque
+from heapq import heappop, heappush
 from random import Random
 
 from .cards import FEE, PRESETS, check, integer
 
-SIZE = 15
+SIZES = (15, 31, 63, 127)
+SIZE = SIZES[0]
 HALF = SIZE // 2
 CAPACITY = 9999
 STOCK_LIMIT = 999
@@ -106,20 +108,20 @@ def sight(g, side):
     return result
 
 
-def region(x):
-    return (x + HALF) // SIZE
+def region(x, size=SIZE):
+    return (x + size // 2) // size
 
 
-def room_id(x, y):
-    return f"{region(x)},{region(y)}"
+def room_id(x, y, size=SIZE):
+    return f"{region(x, size)},{region(y, size)}"
 
 
-def local(x):
-    return x - SIZE * region(x)
+def local(x, size=SIZE):
+    return x - size * region(x, size)
 
 
-def absolute(room, offset):
-    return room * SIZE + offset
+def absolute(room, offset, size=SIZE):
+    return room * size + offset
 
 
 def dist(a, b):
@@ -140,8 +142,8 @@ def inside(p, radius):
     return max(abs(p[0]), abs(p[1])) <= radius
 
 
-def route(start, targets, blocks, radius, *, limit=None, room=None, allowed=None):
-    """BFS to a free target cell, returning steps without the start.
+def route(start, targets, blocks, radius, *, limit=None, room=None, allowed=None, size=SIZE):
+    """Shortest paths. Use A* on long trips and FIFO for short, local searches.
 
     The empty route means already there. None means unreachable.
     """
@@ -154,27 +156,40 @@ def route(start, targets, blocks, radius, *, limit=None, room=None, allowed=None
     }
     if not targets:
         return None
+    long = radius > 22 and min(dist(start, p) for p in targets) > 18
     via = {start: None}
-    queue = deque([(start, 0)])
-    while queue:
-        p, depth = queue.popleft()
-        if limit is not None and depth >= limit:
+    depth = {start: 0}
+    queue = deque([start])
+    priority = [(0, 0, start)]
+    while priority if long else queue:
+        if long:
+            _, negative, p = heappop(priority)
+            if -negative != depth[p]:
+                continue
+        else:
+            p = queue.popleft()
+        if p in targets:
+            path = []
+            while p != start:
+                path.append(p)
+                p = via[p]
+            return path[::-1]
+        n = depth[p] + 1
+        if limit is not None and n > limit:
             continue
         for cell in neighbors(p):
-            if cell in via or cell in blocks or not inside(cell, radius):
+            if (cell in depth and depth[cell] <= n) or cell in blocks or not inside(cell, radius):
                 continue
             if allowed is not None and cell not in allowed:
                 continue
-            if room is not None and room_id(*cell) != room:
+            if room is not None and room_id(*cell, size) != room:
                 continue
-            via[cell] = p
-            if cell in targets:
-                path = []
-                while cell != start:
-                    path.append(cell)
-                    cell = via[cell]
-                return path[::-1]
-            queue.append((cell, depth + 1))
+            via[cell], depth[cell] = p, n
+            if long:
+                h = min(dist(cell, target) for target in targets)
+                heappush(priority, (n + h, -n, cell))
+            else:
+                queue.append(cell)
     return None
 
 
@@ -206,7 +221,7 @@ def add_unit(g, kind, x, y, home, card=None, side="me"):
     return u
 
 
-def _land(cx, cy, rng, starter):
+def _land(cx, cy, rng, starter, size):
     """Terrain is fixed by the seed. Roads to each border are kept passable."""
     sx, sy = rng.choice([(1, -1), (-1, 1), (1, 1), (-1, -1), (0, 1), (1, 0), (0, -1)])
     if starter:
@@ -258,6 +273,21 @@ def _land(cx, cy, rng, starter):
         tiles[-1, 3] = "tree"
     tiles[-1, -3] = "tree"
     tiles[3, 1] = "tree"
+    # The central 15×15 opening remains byte-for-byte reproducible for old seeds.
+    # Larger islands add sparse resource patches and leave all axial roads open.
+    half = size // 2
+    if size > SIZE:
+        for ox in range(-half, half + 1, 12):
+            for oy in range(-half, half + 1, 12):
+                for kind in ("tree", "crystal", rng.choice(("water", "rock"))):
+                    x, y = ox + rng.randrange(12), oy + rng.randrange(12)
+                    if kind == "crystal":
+                        patch = [(x, y)]
+                    else:
+                        patch = [(x, y), (x + 1, y), (x, y + 1)]
+                    for a, b in patch:
+                        if a and b and HALF < max(abs(a), abs(b)) <= half and (a, b) not in tiles:
+                            tiles[a, b] = kind
     return (cx + sx, cy + sy), [
         {"x": cx + x, "y": cy + y, "kind": k, "stock": NODE_MAX.get(k, 0)}
         for (x, y), k in tiles.items()
@@ -290,6 +320,8 @@ def upgrade_world(g):
         return
     if version < 3:
         _upgrade_inventory(g)
+    check("size" not in g, "version")
+    g["size"] = SIZE
     for room in g["rooms"].values():
         check("repair" not in room, "version")
         room["repair"] = None
@@ -299,14 +331,16 @@ def upgrade_world(g):
     g["version"] = WORLD_VERSION
 
 
-def fresh(mode="tutorial", seed=1, library=None):
+def fresh(mode="tutorial", seed=1, library=None, *, size=SIZE):
     check(mode in MODES and integer(seed, 0, 2**31 - 1))
+    check(type(size) is int and size in SIZES and (mode != "tutorial" or size == SIZE), "badSize")
     span = 0 if mode == "tutorial" else 1
     g = {
         "version": WORLD_VERSION,
         "seed": seed,
         "mode": mode,
-        "radius": HALF + SIZE * span,
+        "size": size,
+        "radius": size // 2 + size * span,
         "tick": 0,
         "seq": 0,
         "units": {},
@@ -326,9 +360,9 @@ def fresh(mode="tutorial", seed=1, library=None):
     }
     for rx in range(-span, span + 1):
         for ry in range(-span, span + 1):
-            cx, cy = rx * SIZE, ry * SIZE
-            rid = room_id(cx, cy)
-            (x, y), terrain = _land(cx, cy, Random(seed + 31 * rx + 113 * ry), span == 0)
+            cx, cy = rx * size, ry * size
+            rid = room_id(cx, cy, size)
+            (x, y), terrain = _land(cx, cy, Random(seed + 31 * rx + 113 * ry), span == 0, size)
             g["tiles"].extend(terrain)
             g["rooms"][rid] = {
                 "id": rid,
@@ -351,12 +385,12 @@ def fresh(mode="tutorial", seed=1, library=None):
         # The middle island is unclaimed. All factions draw from one stock per tile.
         west, east = (g["rooms"][rid] for rid in CAPITALS.values())
         east.update(x=-west["x"], y=-west["y"])
-        g["tiles"] = [t for t in g["tiles"] if room_id(*pos(t)) != east["id"]]
+        g["tiles"] = [t for t in g["tiles"] if room_id(*pos(t), size) != east["id"]]
         g["tiles"].extend(
             [
                 {**t, "x": -t["x"], "y": -t["y"]}
                 for t in g["tiles"]
-                if room_id(*pos(t)) == west["id"]
+                if room_id(*pos(t), size) == west["id"]
             ]
         )
         g["opponent"] = {

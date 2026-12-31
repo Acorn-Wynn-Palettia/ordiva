@@ -18,7 +18,7 @@ from .backup import MAX_BYTES
 from .cards import Invalid, check, check_recipes
 from .host import FEE, Host
 from .lan import Coop, addresses
-from .session import initial, load, request, state
+from .session import initial, load, request, state, storage
 
 STATIC = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "web" / "dist"
 
@@ -101,7 +101,7 @@ class Storage:
                     cmd = {"op": "read"}
                 result = request(book, cmd, side=side, joined=coop.joined)
                 if op not in ("read", "sync", "export"):
-                    data = json.dumps(book, ensure_ascii=False, separators=(",", ":"))
+                    data = json.dumps(storage(book), ensure_ascii=False, separators=(",", ":"))
                     db.execute("UPDATE session SET book=? WHERE id=1", (data,))
                     db.commit()
                     if coop.server:

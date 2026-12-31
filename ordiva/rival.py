@@ -1,7 +1,7 @@
 """A colony commander. Read own ledgers and visible contacts, issue normal commands."""
 
 from .cards import FEE, Invalid
-from .world import BLUEPRINTS, DEPLOY_REACH, FULL, PRICES, capital, dist, pos, room_id, sight
+from .world import BLUEPRINTS, DEPLOY_REACH, FULL, PRICES, capital, dist, pos, sight
 
 
 def issue(sim, op, **fields):
@@ -37,7 +37,7 @@ def build(sim, room, kind, card, reserve=0, *, sortie=None):
         for a in range(x - DEPLOY_REACH, x + DEPLOY_REACH + 1)
         for b in range(y - DEPLOY_REACH, y + DEPLOY_REACH + 1)
         if (0 if sortie else 1) < dist((a, b), (x, y)) <= DEPLOY_REACH
-        and room_id(a, b) == room["id"]
+        and sim.rid((a, b)) == room["id"]
     ]
     for a, b in sorted(candidates, key=lambda p: dist(p, aim)):
         if kind in ("tower", "forge") and (a == room["cx"] or b == room["cy"]):
@@ -84,7 +84,7 @@ def run_industry(sim, room, workers, forward):
             p
             for p, t in sim.tiles.items()
             if t["kind"] == resource
-            and room_id(*p) == room["id"]
+            and sim.rid(p) == room["id"]
             and dist(pos(worker), p) <= BLUEPRINTS["worker"]["sight"]
             and t["stock"]
         ]
@@ -213,7 +213,7 @@ def govern(sim, room, own, enemies, bases):
         return
 
     middle = sim.g["rooms"]["0,0"]
-    contested = any(e["kind"] == "core" and room_id(*pos(e)) == "0,0" for e in enemies)
+    contested = any(e["kind"] == "core" and sim.rid(pos(e)) == "0,0" for e in enemies)
     if not forward and len(bases) == 1:
         # Respect a rival claim. Continue an alternate survey even after losing sight.
         if not guards:
@@ -222,9 +222,9 @@ def govern(sim, room, own, enemies, bases):
         ranger = guards[0]
         trip = ranger["order"] or {}
         goal = (
-            room_id(*pos(trip))
+            sim.rid(pos(trip))
             if trip.get("action") in ("move", "assault")
-            else room_id(*pos(ranger))
+            else sim.rid(pos(ranger))
         )
         if goal in ("1,1", "1,-1"):
             site = sim.g["rooms"][goal]
@@ -285,7 +285,7 @@ def govern(sim, room, own, enemies, bases):
     ready = []
     for guard in guards:
         if guard["hp"] <= 30:
-            if room_id(*pos(guard)) == home and room["credit"] >= 42:
+            if sim.rid(pos(guard)) == home and room["credit"] >= 42:
                 issue(sim, "repair", id=guard["id"])
             elif (guard["order"] or {}).get("action") != "home":
                 issue(sim, "order", id=guard["id"], action="home")

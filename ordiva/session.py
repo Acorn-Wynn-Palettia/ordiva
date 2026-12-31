@@ -2,6 +2,7 @@
 
 import json
 import time
+from functools import lru_cache
 
 from . import VERSION
 from .backup import export_save, restore_save
@@ -14,6 +15,7 @@ from .world import (
     HALF,
     MODES,
     NODE_MAX,
+    SIZE,
     account,
     capital,
     fresh,
@@ -39,11 +41,38 @@ def initial():
     }
 
 
+@lru_cache(maxsize=SLOTS)
+def _terrain(mode, seed, size):
+    # Only the immutable layout is shared, never a world's mutable resource balances.
+    return tuple((t["x"], t["y"], t["kind"]) for t in fresh(mode, seed, size=size)["tiles"])
+
+
+def storage(book):
+    """Reduce JSON round trips through both SQLite and the Web worker."""
+    saves = {}
+    for slot, g in book["saves"].items():
+        if g["size"] < 63:
+            saves[slot] = g
+            continue
+        data = g.copy()
+        data["stocks"] = [t["stock"] for t in data.pop("tiles")]
+        saves[slot] = data
+    return {**book, "saves": saves}
+
+
 def load(serialized):
     book = json.loads(serialized) if serialized else initial()
     check(integer(book["schema"], 1, 3), "version")
     for g in book["saves"].values():
         upgrade_world(g)
+        if "stocks" in g:
+            terrain = _terrain(g["mode"], g["seed"], g["size"])
+            stocks = g.pop("stocks")
+            check(len(stocks) == len(terrain), "version")
+            g["tiles"] = [
+                {"x": x, "y": y, "kind": kind, "stock": n}
+                for (x, y, kind), n in zip(terrain, stocks, strict=True)
+            ]
     book["schema"] = 3
     return book
 
@@ -144,6 +173,7 @@ def state(book, result=None, *, side="me"):
             {
                 "mode": s["mode"],
                 "seed": s["seed"],
+                "size": s["size"],
                 "tick": s["tick"],
                 "state": s["state"],
                 "saved": book["savedAt"][str(i)],
@@ -193,7 +223,7 @@ def request(book, cmd, now=None, *, side="me", joined=False):
             book["savedAt"][key] = now
         elif op == "new":
             check(cmd.get("mode") in MODES)
-            game = fresh(cmd["mode"], cmd.get("seed"), book["cards"])
+            game = fresh(cmd["mode"], cmd.get("seed"), book["cards"], size=cmd.get("size", SIZE))
             Game(game).observe()
             book["saves"][key] = game
             book["savedAt"][key] = now
@@ -238,7 +268,9 @@ def apply(serialized, payload, now=None):
         return json.dumps(
             {
                 "data": result,
-                "next": book if cmd.get("op") not in ("read", "export") or not serialized else None,
+                "next": storage(book)
+                if cmd.get("op") not in ("read", "export") or not serialized
+                else None,
             },
             ensure_ascii=False,
             separators=(",", ":"),

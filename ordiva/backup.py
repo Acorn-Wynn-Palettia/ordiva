@@ -23,6 +23,7 @@ from .world import (
     NODE_MAX,
     PRODUCERS,
     REPAIR_TIME,
+    SIZE,
     STOCK_LIMIT,
     TIMES,
     WEIGHTS,
@@ -44,6 +45,30 @@ TRANSIENT = {"library", "tiles", "effects"}
 DISPLAY = {"status", "path", "trace"}
 
 
+def _pack_seen(seen, radius):
+    """Dense worlds can have 145161 explored cells per team. Use one bit per cell."""
+    width = 2 * radius + 1
+    bits = bytearray((width * width + 7) // 8)
+    for s in seen:
+        x, y = map(int, s.split(","))
+        idx = (y + radius) * width + x + radius
+        bits[idx // 8] |= 1 << (idx % 8)
+    return bits.hex()
+
+
+def _unpack_seen(raw, radius):
+    width = 2 * radius + 1
+    n = width * width
+    check(type(raw) is str and len(raw) == 2 * ((n + 7) // 8))
+    bits = bytes.fromhex(raw)
+    check(bits.hex() == raw and (not n % 8 or bits[-1] >> (n % 8) == 0))
+    return sorted(
+        f"{idx % width - radius},{idx // width - radius}"
+        for idx in range(n)
+        if bits[idx // 8] & (1 << (idx % 8))
+    )
+
+
 def export_save(book, key):
     world = book["saves"][key]
     data = {k: v for k, v in world.items() if k not in TRANSIENT}
@@ -56,6 +81,10 @@ def export_save(book, key):
             **team,
             "library": {k: c for k, c in team["library"].items() if k not in PRESETS},
         }
+    if world.get("size", SIZE) > SIZE:
+        for team in (data, data.get("opponent")):
+            if team:
+                team["seen"] = _pack_seen(team["seen"], world["radius"])
     payload = {
         "format": "ordiva-save",
         "version": world["version"],
@@ -98,7 +127,7 @@ def _unit(sim, uid, u, ids, fields):
     team = account(sim.g, u["side"] if own else "me")
     check(home in sim.g["rooms"] and integer(u["hp"], 1, BLUEPRINTS[kind]["hp"]))
     point = sim.coords(u)
-    check(kind in MOBILE or home == room_id(*point))
+    check(kind in MOBILE or home == sim.rid(point))
     check(integer(u["fuel"], 0, FULL if own and kind in MOBILE else 0))
     check(integer(u["cool"], 0, 6))
     freight = u["freight"]
@@ -146,7 +175,7 @@ def _unit(sim, uid, u, ids, fields):
     sim.units[uid] = u
 
 
-def _jobs(units, rooms):
+def _jobs(units, rooms, size):
     repairing, busy = set(), set()
     for room in rooms.values():
         repair = room["repair"]
@@ -168,12 +197,12 @@ def _jobs(units, rooms):
         producer = units[job["producer"]]
         check(producer["kind"] == PRODUCERS[kind] and producer["side"] == u["side"])
         if kind == "core":
-            site = rooms[room_id(*pos(u))]
+            site = rooms[room_id(*pos(u), size)]
             check(producer is u and pos(site) == pos(u) and not site["core"] and not u["fuel"])
             check(u["freight"].get("credit", 0) >= BLUEPRINTS["worker"]["credit"])
             continue
         check(kind == u["kind"] and not producer["job"] and not u["freight"])
-        check(u["home"] == producer["home"] == room_id(*pos(u)))
+        check(u["home"] == producer["home"] == room_id(*pos(u), size))
         if producer["kind"] != "core":
             check(dist(pos(u), pos(producer)) <= DEPLOY_REACH)
             check(producer["id"] not in busy)
@@ -218,9 +247,13 @@ def _restore(payload, existing):
     w = payload["world"]
     check(payload["version"] == w["version"])
     upgrade_world(w)
-    g = fresh(w["mode"], w["seed"])
+    g = fresh(w["mode"], w["seed"], size=w["size"])
     check(w.keys() == g.keys() - TRANSIENT)
     battle = g["mode"] in BATTLES
+    if g["size"] > SIZE:
+        for side in CAPITALS if battle else ("me",):
+            team = account(w, side)
+            team["seen"] = _unpack_seen(team["seen"], g["radius"])
     if battle:
         check(w["opponent"].keys() == g["opponent"].keys())
         check(w["nextWave"] is None and w["wave"] == 0 and w["state"] != "endless")
@@ -301,7 +334,7 @@ def _restore(payload, existing):
                 check(u["home"] == CAPITALS[u["side"]])
     else:
         check((w["rooms"]["0,0"]["core"] is None) == (w["state"] == "lost"))
-    _jobs(sim.units, w["rooms"])
+    _jobs(sim.units, w["rooms"], g["size"])
     g.update(w)
     Game(g).observe()
     return g, deck, payload["away"]

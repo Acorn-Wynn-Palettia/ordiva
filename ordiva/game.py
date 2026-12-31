@@ -45,6 +45,7 @@ from .world import (
     REPAIR_HP,
     REPAIR_TIME,
     SIZE,
+    SIZES,
     STOCK_LIMIT,
     TIMES,
     WEIGHTS,
@@ -90,6 +91,7 @@ RULES = {
     "fuel": FULL,
     "presets": list(PRESETS),
     "size": SIZE,
+    "sizes": SIZES,
 }
 
 
@@ -115,8 +117,18 @@ class Game:
 
     def __init__(self, g, side="me"):
         self.g = g
+        self.size = g["size"]
         self.units = g["units"]
         self.tiles = {pos(t): t for t in g["tiles"]}
+        # Bucket sources by room once. Regrow only depleted resources on large maps.
+        self.sources = {key: [] for key in g["rooms"]}
+        self.regrowing = {}
+        for p, tile in self.tiles.items():
+            maximum = NODE_MAX.get(tile["kind"], 0)
+            if maximum:
+                self.sources[self.rid(p)].append((p, tile))
+                if tile["stock"] < maximum:
+                    self.regrowing[p] = tile
         self.at = {pos(u): u for u in self.units.values()}
         self.radius = g["radius"]
         self.blocks = set(self.at) | set(self.tiles)
@@ -168,8 +180,10 @@ class Game:
         for controller in (self, self.other):
             if controller is None:
                 continue
+            before = len(controller.seen)
             controller.seen.update(f"{x},{y}" for x, y in sight(self.g, controller.side))
-            controller.team["seen"] = sorted(controller.seen)
+            if before != len(controller.seen):
+                controller.team["seen"] = sorted(controller.seen)
 
     def own(self, key):
         check(isinstance(key, str) and key in self.units, "missing")
@@ -186,7 +200,7 @@ class Game:
         return room
 
     def rid(self, p):
-        return room_id(*p)
+        return room_id(*p, self.size)
 
     def coords(self, cmd):
         p = pos(cmd) if "x" in cmd and "y" in cmd else (None, None)
@@ -631,6 +645,10 @@ class Game:
             path = route(pos(u), goals, blocks, self.radius, allowed=self.net.cover)
             if path is None:
                 continue
+            if u["kind"] in (*CARRIERS, "guard"):
+                # Expeditions can top up en route over a live, paid link.
+                # Harvesters still have to prove that they can afford the round trip.
+                return path, len(path)
             end = path[-1] if path else pos(u)
             back = route(
                 end, set(neighbors(pos(room))), self.fixed, self.radius, allowed=self.net.cover
@@ -744,14 +762,12 @@ class Game:
         # Do not query the stock of an out-of-sight source to redirect the trip.
         previous = tuple(u["gather"]) if u.get("gather") else None
         nodes = []
-        for p, tile in self.tiles.items():
+        choices = [(target, self.tiles[target])] if target is not None else self.sources[room["id"]]
+        for p, tile in choices:
             if tile["kind"] != kind:
                 continue
             in_sight = dist(p, pos(u)) <= BLUEPRINTS["worker"]["sight"]
-            if target is not None:
-                if p != target:
-                    continue
-            elif room_id(*p) != room["id"] or (p != previous and not in_sight):
+            if target is None and p != previous and not in_sight:
                 continue
             if not in_sight or tile["stock"] >= amount:
                 nodes.append(p)
@@ -792,6 +808,7 @@ class Game:
                 cargo=amount, material=name, fuel=u["fuel"] - 2, status=op, path=[], gather=None
             )
             tile["stock"] -= amount
+            self.regrowing[p] = tile
             self.team["stats"]["spent"] += 2
             self.fx("harvest", tile, amount, u)
 
@@ -931,6 +948,8 @@ class Game:
         if u["cool"]:
             return
         if u["fuel"] < 2:
+            self.refuel(u, room)
+        if u["fuel"] < 2:
             u["order"] = {"action": "home"}
             return self.home(u, room)
         reach = BLUEPRINTS["guard"]["range"]
@@ -1004,6 +1023,8 @@ class Game:
                         raise
                     u["order"] = {"action": "home"}
                     return self.home(u, room)
+                if not u["fuel"] and u["kind"] != "worker":
+                    check(self.refuel(u, room) > 0, "needCredit")
                 self.move(u, path, "move")
                 if len(path) == 1:
                     u.update(order=None, mode="static", status="ready")
@@ -1115,12 +1136,15 @@ class Game:
         g = self.g
         g["tick"] += 1
         g["effects"] = []
-        for tile in self.tiles.values():
+        growing = self.tiles.items() if self.size == SIZE else list(self.regrowing.items())
+        for p, tile in growing:
             kind = tile["kind"]
             if kind == "crystal":
                 tile["stock"] = min(NODE_MAX[kind], tile["stock"] + 5)
             elif kind == "tree" and g["tick"] % 4 == 0:
                 tile["stock"] = min(NODE_MAX[kind], tile["stock"] + 1)
+            if tile["stock"] == NODE_MAX.get(kind):
+                self.regrowing.pop(p, None)
         if g["nextWave"] and g["tick"] >= g["nextWave"]:
             self.raiders()
         for room in g["rooms"].values():
