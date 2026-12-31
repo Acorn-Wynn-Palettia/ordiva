@@ -364,7 +364,7 @@ def reachable(sim, target):
     )
 
 
-def mobilize(sim, room, guards, threats, assist, site, enemies):
+def mobilize(sim, room, guards, threats, assist, site, enemies, bases):
     """Protect supply lanes, retain a reserve, then concentrate on a visible threat."""
     level = sim.g["difficulty"]
     hard = level == "hard"
@@ -411,6 +411,8 @@ def mobilize(sim, room, guards, threats, assist, site, enemies):
         return
     if assist and level != "easy":
         contact = min(assist, key=near_contact)
+        # Redirect the vanguard, not a distant reserve trapped behind it.
+        ready.sort(key=lambda u: (u["status"] == "noPath", dist(pos(u), pos(contact))))
         for u in ready[: 2 if hard else 1]:
             order(sim, u, "assault", contact)
         return
@@ -454,6 +456,16 @@ def mobilize(sim, room, guards, threats, assist, site, enemies):
                 if (guard["order"] or {}).get("action") == "assault":
                     issue(sim, "order", id=guard["id"], action="home")
         ready = ready[:1]
+    if level == "easy":
+        # Easy can direct one offensive patrol from the closest base. Its
+        # other garrisons still respond to threats, but cannot coordinate raids.
+        front = min(bases, key=lambda b: dist(pos(b), pos(enemy)))
+        limit = int(room is front)
+        ready.sort(key=lambda u: (u["status"] == "noPath", dist(pos(u), pos(target))))
+        for guard in ready[limit:]:
+            if (guard["order"] or {}).get("action") == "assault":
+                issue(sim, "order", id=guard["id"], action="home")
+        ready = ready[:limit]
     if len(ready) < group and not any(u["order"] for u in ready) and not contacts:
         return
     for unit in ready:
@@ -527,12 +539,18 @@ def govern(sim, room, own, enemies, bases, live, site):
     active = {u["kind"] for u in army if not u["job"] and sim.net.live(u)}
     threats = [e for e in enemies if dist(pos(e), pos(room)) <= 8 and reachable(sim, e)]
     assets = [u for u in own if u["kind"] in ("core", "colonist", "freighter", "beacon")]
-    assist = [
-        e for e in enemies if reachable(sim, e) and any(dist(pos(e), pos(v)) <= 6 for v in assets)
-    ]
+    # A stationary gun cannot ambush a convoy outside its firing radius.
+    # Treating every sighting as an emergency strands the advancing column.
+    assist = []
+    for e in enemies:
+        if e["kind"] not in ("tower", "guard") or not reachable(sim, e):
+            continue
+        radius = BLUEPRINTS["tower"]["range"] if e["kind"] == "tower" else 6
+        if any(dist(pos(e), pos(v)) <= radius for v in assets):
+            assist.append(e)
     working = run_industry(sim, room, workers, forward)
     if guards:
-        mobilize(sim, room, guards, threats, assist, site, enemies)
+        mobilize(sim, room, guards, threats, assist, site, enemies, bases)
     if not working:
         return
     if not room["repair"] and room["credit"] >= 60:

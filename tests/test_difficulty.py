@@ -65,6 +65,47 @@ class Difficulty(unittest.TestCase):
             rival.observe(other, live)
             self.assertFalse(plan["reports"])
 
+    def test_unopposed_easy_patrol_and_coordinated_columns_pay_for_their_machines(self):
+        peaks = {}
+        for level in DIFFICULTIES:
+            g = fresh("rival", 5, difficulty=level)
+            s = Game(g)
+            s.observe()
+            peaks[level] = 0
+            for _ in range(500):
+                s.advance(1)
+                if g["state"] != "playing":
+                    break
+                if g["rooms"]["0,0"]["core"]:
+                    orders = [
+                        u
+                        for u in s.units.values()
+                        if u["side"] == "opponent" and (u["order"] or {}).get("action") == "assault"
+                    ]
+                    self.assertTrue(all(not u["job"] and s.other.net.live(u) for u in orders))
+                    peaks[level] = max(peaks[level], len(orders))
+            self.assertGreater(g["opponent"]["stats"]["spent"], 395)
+            self.assertEqual(g["state"], "lost")
+        self.assertEqual(peaks["easy"], 1)
+        self.assertGreater(peaks["normal"], 1)
+        self.assertGreater(peaks["hard"], 1)
+
+    def test_forward_scouts_do_not_block_the_attack_behind_their_own_relay(self):
+        # Three paid towers on seed 78. The eastern front used to stall:
+        # a tower six steps from a beacon put every island into relief mode,
+        # leaving the only vanguard watching an obsolete survey point.
+        g = fresh("rival", 78)
+        s = Game(g)
+        s.observe()
+        for x, y, card in ((-15, 0, "miner"), (-15, 2, "logger")):
+            s.run(dict(op="build", kind="worker", x=x, y=y, card=card))
+        s.advance(35)
+        for x, y in ((-12, 2), (-11, 0), (-13, -1)):
+            s.run(dict(op="build", kind="tower", x=x, y=y, card="sentry"))
+            s.advance(10)
+        s.advance(535)
+        self.assertGreater(g["opponent"]["stats"]["kills"], 0)
+
     def test_plan_is_private_bounded_and_restorable(self):
         book = initial()
         g = book["saves"]["0"] = fresh("rival", 3, difficulty="hard")
