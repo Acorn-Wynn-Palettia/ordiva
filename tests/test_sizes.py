@@ -53,6 +53,26 @@ class RoomSizes(unittest.TestCase):
             route((0, 0), {(127, 0)}, blocks, 190, allowed={(i, 0) for i in range(128)})
         )
 
+    def test_walled_dock_short_circuits_large_search_from_either_end(self):
+        # Count occupancy queries instead of asserting machine-dependent times.
+        class Walls(set):
+            probes = 0
+
+            def __contains__(self, point):
+                self.probes += 1
+                return super().__contains__(point)
+
+        walls = Walls((x, y) for x in range(-3, 4) for y in range(-3, 4) if abs(x) + abs(y) == 3)
+        for start, goal in [((190, 0), (0, 0)), ((0, 0), (190, 0)), ((4, 0), (1, 0))]:
+            walls.probes = 0
+            self.assertIsNone(route(start, {goal}, walls, 190))
+            self.assertLess(walls.probes, 400)
+        walls.remove((0, 3))
+        path = route((190, 0), {(0, 0), (1, 0)}, walls, 190)
+        self.assertIn((0, 3), path)
+        self.assertEqual(len(path), 196)
+        self.assertEqual(path[-1], (0, 0))
+
     def test_real_orders_on_large_island_charge_for_range_and_reload(self):
         b = initial()
         request(b, dict(op="new", mode="peaceful", seed=3, size=127, slot=1, rev=0))

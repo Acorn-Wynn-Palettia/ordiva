@@ -143,54 +143,92 @@ def inside(p, radius):
     return max(abs(p[0]), abs(p[1])) <= radius
 
 
-def route(start, targets, blocks, radius, *, limit=None, room=None, allowed=None, size=SIZE):
-    """Shortest paths. Use A* on long trips and FIFO for short, local searches.
+def _path_to(point, parents):
+    path = []
+    while parents[point] is not None:
+        path.append(point)
+        point = parents[point]
+    return path[::-1]
 
-    The empty route means already there. None means unreachable.
+
+def _two_way(start, targets, clear, limit):
+    """Bidirectional A*. A wall around either end quickly exhausts that side.
+
+    Both priorities independently bound the shortest possible route. Merely
+    meeting in the middle is not sufficient to prove a route is shortest.
     """
+    queues = ([(0, 0, start)], [])
+    for end in targets:
+        heappush(queues[1], (dist(start, end), 0, end))
+    parents = ({start: None}, dict.fromkeys(targets))
+    costs = ({start: 0}, dict.fromkeys(targets, 0))
+    best = float("inf") if limit is None else limit + 1
+    meet = None
+    side = 0
+    while queues[0] and queues[1]:
+        if max(queues[0][0][0], queues[1][0][0]) >= best:
+            break
+        queue, own, other = queues[side], costs[side], costs[1 - side]
+        _, negative, p = heappop(queue)
+        if -negative != own[p]:
+            continue
+        steps = own[p] + 1
+        for cell in neighbors(p):
+            if (cell in own and own[cell] <= steps) or (cell != start and not clear(cell)):
+                continue
+            h = dist(cell, start) if side else min(dist(cell, end) for end in targets)
+            if steps + h >= best:
+                continue
+            own[cell], parents[side][cell] = steps, p
+            heappush(queue, (steps + h, -steps, cell))
+            if cell in other and steps + other[cell] < best:
+                best, meet = steps + other[cell], cell
+        side = 1 - side
+    if meet is None:
+        return None
+    path = _path_to(meet, parents[0])
+    while parents[1][meet] is not None:
+        meet = parents[1][meet]
+        path.append(meet)
+    return path
+
+
+def route(start, targets, blocks, radius, *, limit=None, room=None, allowed=None, size=SIZE):
+    """Shortest path. An empty route means already there, None means unreachable."""
     if start in targets:
         return []
-    targets = {
-        p
-        for p in targets
-        if inside(p, radius) and p not in blocks and (allowed is None or p in allowed)
-    }
+
+    def clear(p):
+        return (
+            inside(p, radius)
+            and p not in blocks
+            and (allowed is None or p in allowed)
+            and (room is None or room_id(*p, size) == room)
+        )
+
+    targets = {p for p in targets if clear(p)}
     if not targets:
         return None
-    long = radius > 22 and min(dist(start, p) for p in targets) > 18
+    # Open-world raids can start next to a completely sealed dock. Distance
+    # alone would pick a full-world flood fill even for these short trips.
+    if radius > 22 and (
+        (allowed is None and room is None and limit is None)
+        or min(dist(start, p) for p in targets) > 18
+    ):
+        return _two_way(start, targets, clear, limit)
     via = {start: None}
-    depth = {start: 0}
-    queue = deque([start])
-    priority = [(0, 0, start)]
-    while priority if long else queue:
-        if long:
-            _, negative, p = heappop(priority)
-            if -negative != depth[p]:
-                continue
-        else:
-            p = queue.popleft()
-        if p in targets:
-            path = []
-            while p != start:
-                path.append(p)
-                p = via[p]
-            return path[::-1]
-        n = depth[p] + 1
-        if limit is not None and n > limit:
+    queue = deque([(start, 0)])
+    while queue:
+        p, depth = queue.popleft()
+        if limit is not None and depth >= limit:
             continue
         for cell in neighbors(p):
-            if (cell in depth and depth[cell] <= n) or cell in blocks or not inside(cell, radius):
+            if cell in via or not clear(cell):
                 continue
-            if allowed is not None and cell not in allowed:
-                continue
-            if room is not None and room_id(*cell, size) != room:
-                continue
-            via[cell], depth[cell] = p, n
-            if long:
-                h = min(dist(cell, target) for target in targets)
-                heappush(priority, (n + h, -n, cell))
-            else:
-                queue.append(cell)
+            via[cell] = p
+            if cell in targets:
+                return _path_to(cell, via)
+            queue.append((cell, depth + 1))
     return None
 
 
