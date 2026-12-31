@@ -155,6 +155,55 @@ class Industry(unittest.TestCase):
             with self.assertRaisesRegex(Invalid, "badSave"):
                 restore_save(json.dumps(data), {})
 
+    def test_mid_repair_charter_resumes_and_survivors_can_use_a_living_base(self):
+        self.build("beacon", 7, 1)
+        uid = self.build("colonist", 1, 0)
+        self.s.advance(TIMES["colonist"])
+        self.s.run(dict(op="loadCargo", id=uid, room="0,0", preset="third"))
+        self.s.run(dict(op="order", id=uid, action="move", x=15, y=1))
+        self.s.advance(28)
+        enemy = self.s.add("raider", (15, 0), "0,0", side="wild")
+        self.s.attack(enemy, self.s.units[uid])
+        self.s.run(dict(op="repair", id=uid))
+        self.s.run(dict(op="expand", id=uid, room="1,0"))
+        paid = self.base["credit"]
+        self.reload()
+        self.s.remove(self.s.units[enemy["id"]])
+        self.s.advance(TIMES["core"])
+        colony = self.s.units[uid]
+        self.assertEqual((colony["kind"], colony["hp"]), ("core", 180))
+        self.assertIsNone(self.base["repair"])
+        self.assertEqual(self.base["credit"], paid)
+        worker = self.build("worker", 14, 0)
+        self.s.advance(TIMES["worker"])
+        enemy = self.s.add("raider", (15, 0), "0,0", side="wild")
+        colony["hp"] = 1
+        self.s.attack(enemy, colony)
+        self.assertIsNone(self.g["rooms"]["1,0"]["core"])
+        self.reload()
+        survivor = self.s.units[worker]
+        self.assertEqual(survivor["home"], "0,0")
+        self.assertTrue(self.s.net.live(survivor))
+        self.s.run(dict(op="order", action="move", id=worker, x=13, y=0))
+        self.s.advance(1)
+        self.assertEqual(pos(survivor), (13, 0))
+
+    def test_legacy_survivor_keeps_inventory_after_outpost_falls(self):
+        worker = self.s.add("worker", (1, 0), "1,0", "miner")
+        worker.update(cargo=64, material="credit", fuel=11)
+        raw = json.loads(export_save(self.book, "0"))
+        old = raw["world"]
+        raw["version"] = old["version"] = 3
+        del old["size"], old["inbound"]
+        for room in old["rooms"].values():
+            del room["repair"]
+        for u in old["units"].values():
+            del u["job"], u["freight"]
+        restored, _, _ = restore_save(json.dumps(raw), {})
+        u = restored["units"][worker["id"]]
+        self.assertEqual((u["home"], u["fuel"], u["cargo"]), ("0,0", 11, 64))
+        self.assertEqual(u["order"], {"action": "home"})
+
     def test_foundation_consumes_only_manifest_and_can_start_a_worker(self):
         self.g = self.book["saves"]["0"] = fresh("peaceful", 20)
         self.s = Game(self.g)

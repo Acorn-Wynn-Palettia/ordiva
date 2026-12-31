@@ -251,14 +251,15 @@ class Game:
             home = capital(self.g, side)
             if u["home"] == home:
                 self.g["state"] = "lost" if side == "me" else "won"
-            elif self.g["mode"] in BATTLES:
-                # No surviving service may bill the next occupant of this site.
+            else:
+                # A surviving machine needs a live home even when the attacker
+                # was wildlife. Fixed facilities cannot serve an invading side.
                 for v in list(self.units.values()):
                     if v["id"] not in self.units or v["home"] != room["id"] or v["side"] != side:
                         continue
                     if v["kind"] in MOBILE and not v["job"]:
                         v.update(home=home, order={"action": "home"}, path=[], gather=None)
-                    else:
+                    elif self.g["mode"] in BATTLES:
                         self.remove(v)
         self.fx("break", u)
 

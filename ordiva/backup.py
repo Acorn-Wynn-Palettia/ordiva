@@ -184,7 +184,10 @@ def _jobs(units, rooms, size):
             continue
         check(repair.keys() == {"id", "left"} and integer(repair["left"], 1, REPAIR_TIME))
         target = units[repair["id"]]
-        check(target["side"] == units[room["core"]]["side"] and not target["job"])
+        check(target["side"] == units[room["core"]]["side"])
+        # A damaged colonizer may begin founding during a prepaid repair.
+        # No other construction site could have been a finished repair target.
+        check(target["job"] is None or target["job"]["kind"] == "core")
         check(target["id"] not in repairing)
         repairing.add(target["id"])
     for u in units.values():

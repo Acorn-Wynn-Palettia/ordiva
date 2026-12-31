@@ -395,6 +395,14 @@ def upgrade_world(g):
     for unit in g["units"].values():
         check(not {"job", "freight"}.intersection(unit), "version")
         unit.update(job=None, freight={})
+        if (
+            g["mode"] not in BATTLES
+            and unit["kind"] in MOBILE
+            and unit["side"] == "me"
+            and unit["home"] != "0,0"
+            and not g["rooms"][unit["home"]]["core"]
+        ):
+            unit.update(home="0,0", order={"action": "home"}, gather=None)
     g["version"] = WORLD_VERSION
 
 
