@@ -58,6 +58,7 @@ export type Room = Point & {
 }
 export type World = {
   seed: number
+  size: number
   tick: number
   mode: Mode
   network: (Point & { id: string; parent: string | null; home: string; hops: number })[]
@@ -110,8 +111,9 @@ export type Rules = {
   fuel: number
   presets: string[]
   size: number
+  sizes: number[]
 }
-export type Slot = Pick<World, 'mode' | 'state' | 'seed' | 'tick'> & { saved: number }
+export type Slot = Pick<World, 'mode' | 'state' | 'seed' | 'tick' | 'size'> & { saved: number }
 export type Host = { enabled: boolean; tokens: number; fee: number }
 export type Data = {
   world: World
@@ -141,15 +143,18 @@ export const needsRecipe = (r: CardRule) => r.when === 'lowCustom' || r.do === '
 export const available = (c: Card, g: World) =>
   c.rules.every((r) => !needsRecipe(r) || (!!r.recipe && Object.hasOwn(g.blueprints, r.recipe)))
 export const keyOf = (p: Point) => p.x + ',' + p.y
-export const region = (x: number) => Math.floor((x + 7) / 15)
-export const roomOf = (p: Point) => region(p.x) + ',' + region(p.y)
-export const local = (x: number) => x - region(x) * 15
+export const region = (x: number, size: number) => Math.floor((x + Math.floor(size / 2)) / size)
+export const roomOf = (p: Point, size: number) => region(p.x, size) + ',' + region(p.y, size)
+export const local = (x: number, size: number) => x - region(x, size) * size
 export const distance = (a: Point, b: Point) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y)
 export const same = (a: Point, b: Point) => a.x === b.x && a.y === b.y
 export const carrier = (u: Unit) => u.kind === 'freighter' || u.kind === 'colonist'
 export const movable = (u: Unit) => u.kind === 'worker' || u.kind === 'guard' || carrier(u)
 export const mobileKind = (k: Kind) => ['worker', 'guard', 'colonist', 'freighter'].includes(k)
-export const roomName = (room: Room) => String.fromCharCode(66 + region(room.cx)) + (region(room.cy) + 2)
+export const roomName = (room: Room) => {
+  const [x, y] = room.id.split(',').map(Number)
+  return String.fromCharCode(66 + x) + (y + 2)
+}
 
 export function link(g: World, rules: Rules, p: Point, home?: string) {
   return g.network.find((n) => (!home || n.home === home) && distance(p, n) <= rules.signal)
@@ -159,7 +164,7 @@ export function shipping(rules: Rules, hops: number, cost: Record<string, number
   return Math.ceil(((value + (card ? rules.chipFee * rules.rates.chips : 0)) * hops) / rules.lossDivisor)
 }
 export function coverage(g: World, rules: Rules, kind: Kind, p: Point, own: Unit[], seen: boolean) {
-  const r = g.rooms[roomOf(p)]
+  const r = g.rooms[roomOf(p, g.size)]
   if (!r?.core || r.enemy) return
   const node = link(g, rules, p, r.id)
   if (!node) return

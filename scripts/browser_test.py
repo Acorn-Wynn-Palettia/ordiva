@@ -243,7 +243,16 @@ def run(url, out, full, headless, *, desktop=None):
             record("PASS import, edit, paid install")
             click("Worlds & saves")
             loc(".saveRow").nth(1).get_by_role("button", name="New world").click()
+            expect(loc('select[aria-label="Room size"]')).to_have_count(0)
             loc(".choice").filter(has_text="Free build").click()
+            size = loc('select[aria-label="Room size"]')
+            assert size.locator("option").evaluate_all("os=>os.map(o=>o.value)") == [
+                "15",
+                "31",
+                "63",
+                "127",
+            ]
+            size.select_option("127")
             loc("dialog input[type=number]").fill("3")
             click("Start a new world")
             expect(loc(".time")).to_have_text("Tick 0")
@@ -265,6 +274,32 @@ def run(url, out, full, headless, *, desktop=None):
             expect(loc(".cardList")).to_contain_text("Island route")
             click("Close")
             record("PASS new unconfigured world, map and shared cards")
+            board = loc(".board")
+            p.mouse.move(720, 430)
+            p.mouse.wheel(0, 2800)
+            p.wait_for_function("()=>Number(document.querySelector('.board').dataset.zoom)<0.051")
+            p.wait_for_function(
+                "()=>document.querySelector('.board').dataset.rooms.split(' ').length===4"
+            )
+            shot("large-overview")
+            p.mouse.move(720, 430)
+            p.mouse.down()
+            p.mouse.move(460, 305, steps=6)
+            p.mouse.up()
+            expect(loc(".mapBtn")).to_have_text("C2")
+            center = board.get_attribute("data-center")
+            p.mouse.wheel(0, -2300)
+            p.wait_for_function("()=>Number(document.querySelector('.board').dataset.zoom)>1")
+            expect(board).to_have_attribute("data-rooms", "1,0")
+            expect(board).to_have_attribute("data-center", center)
+            click("Recenter")
+            expect(board).to_have_attribute("data-center", "127.0000,0.0000")
+            p.mouse.move(720, 403)
+            expect(loc(".coords")).to_contain_text("(127, 0)")
+            expect(loc(".coords")).to_contain_text("(0, 0)")
+            p.keyboard.press("ArrowLeft")
+            expect(board).to_have_attribute("data-center", "0.0000,0.0000")
+            record("PASS 127x127 zoom, pan, room switch and local coordinates")
             if desktop is None:
                 # The standalone build can also be served via HTTP during testing.
                 click("Worlds & saves")

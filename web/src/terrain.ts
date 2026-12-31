@@ -1,17 +1,68 @@
 import { diamond, gradient, H, line, noise, oval, poly, sprite, tau, W, type Ctx } from './art'
-import type { Room, Tile, World } from './model'
+import type { Room, Tile, World, Point } from './model'
 import { keyOf } from './model'
 
 export function project(x: number, y: number): [number, number] {
   return [(x - y) * W, (x + y) * H]
 }
-export function cells(room: Room) {
+type Frame = {
+  left: number
+  top: number
+  right: number
+  bottom: number
+  overview: boolean
+  ratio: number
+}
+
+// Snap the cached high-detail patch to a few tile widths so a small pan can
+// reuse it. An overview covers the whole island at reduced resolution.
+export function frame(
+  size: number,
+  ox: number,
+  oy: number,
+  s: number,
+  w: number,
+  h: number,
+  dpr: number
+): Frame {
+  const x = W * size + 20,
+    y = H * size + 50
+  const overview = size > 15 && s < 0.29
+  const whole = size === 15 || overview
+  const start = (v: number) => Math.floor(v / 384) * 384
+  const end = (v: number) => Math.ceil(v / 384) * 384
+  const left = whole ? -x : Math.max(-x, start(-ox / s - 100))
+  const top = whole ? -y : Math.max(-y, start(-oy / s - 128))
+  const right = whole ? x : Math.min(x, end((w - ox) / s + 100))
+  const bottom = whole ? y + 100 : Math.min(y + 100, end((h - oy) / s + 130))
+  const ratio = Math.min(
+    2,
+    3200 / Math.max(1, right - left, bottom - top),
+    overview ? 0.38 : Math.max(0.5, Math.round(s * dpr * 2) / 2)
+  )
+  return { left, top, right, bottom, overview, ratio }
+}
+
+export function cells(room: Room, size: number, box: Frame, explored: Point[]) {
+  if (box.overview)
+    return explored.map(({ x, y }) => {
+      const [px, py] = project(x - room.cx, y - room.cy)
+      return { x, y, px, py }
+    })
   const list = []
-  for (let z = -14; z <= 14; z++)
-    for (let i = -7; i <= 7; i++) {
+  const half = Math.floor(size / 2)
+  for (
+    let z = Math.max(-2 * half, Math.ceil(box.top / H) - 2);
+    z <= Math.min(2 * half, Math.floor(box.bottom / H) + 4);
+    z++
+  ) {
+    const start = Math.max(-half, z - half, Math.ceil((box.left / W + z - 1) / 2))
+    const end = Math.min(half, z + half, Math.floor((box.right / W + z + 1) / 2))
+    for (let i = start; i <= end; i++) {
       const j = z - i
-      if (j >= -7 && j <= 7) list.push({ x: room.cx + i, y: room.cy + j, px: (i - j) * W, py: z * H })
+      list.push({ x: room.cx + i, y: room.cy + j, px: (i - j) * W, py: z * H })
     }
+  }
   return list
 }
 
@@ -130,32 +181,55 @@ function water(c: Ctx, tile: Tile, tiles: Map<string, Tile>) {
     oval(c, '#ffe1ed', 7, 4, 3, 2.5)
   }
 }
-export function makeLand(g: World, room: Room, scale: number) {
+export function makeLand(
+  g: World,
+  room: Room,
+  box: Frame,
+  all: ReturnType<typeof cells>,
+  seen: Set<string>
+) {
+  const { ratio, left, top, right, bottom, overview } = box
   const cvs = document.createElement('canvas')
-  const ratio = Math.max(0.65, Math.min(2, scale))
-  cvs.width = Math.ceil(1480 * ratio)
-  cvs.height = Math.ceil(920 * ratio)
+  cvs.width = Math.max(1, Math.ceil((right - left) * ratio))
+  cvs.height = Math.max(1, Math.ceil((bottom - top) * ratio))
   const c = cvs.getContext('2d')!
   c.scale(ratio, ratio)
-  c.translate(740, 410)
+  c.translate(-left, -top)
   c.lineCap = c.lineJoin = 'round'
-  const all = cells(room),
-    tiles = new Map(g.tiles.map((t) => [keyOf(t), t]))
-  // Side walls before tops so neighboring tiles share a continuous edge.
-  for (const { x, y, px, py } of all) {
-    c.save()
-    c.translate(px, py)
-    if (x === room.cx + 7) side(c, y + g.seed, 1)
-    if (y === room.cy + 7) side(c, x + g.seed + 33, -1)
-    c.restore()
+  const half = Math.floor(g.size / 2)
+  const tiles = new Map(g.tiles.map((t) => [keyOf(t), t]))
+  if (overview) {
+    diamond(c, '#435b63', g.size * W, g.size * H, 40)
+    const dx = g.size * W,
+      dy = g.size * H
+    diamond(c, room.enemy ? '#726f79' : '#659ba1', dx, dy, 0, '#badbd0', 2)
+    // A coarse grid gives scale without revealing unexplored terrain.
+    for (let a = 8; a < g.size; a += 8) {
+      const x = a * W,
+        y = a * H
+      for (const sign of [-1, 1]) {
+        line(c, '#e8fffa38', 1.5 / ratio, sign * x, y - dy, sign * (x - dx), y)
+      }
+    }
   }
-  const seen = new Set(g.seen)
+  // Side walls before tops so neighboring tiles share a continuous edge.
+  if (!overview)
+    for (const { x, y, px, py } of all) {
+      c.save()
+      c.translate(px, py)
+      if (x === room.cx + half) side(c, y + g.seed, 1)
+      if (y === room.cy + half) side(c, x + g.seed + 33, -1)
+      c.restore()
+    }
   for (const cell of all) {
     const { x, y, px, py } = cell
     c.save()
     c.translate(px, py)
     const t = tiles.get(keyOf(cell))
-    if (g.mode !== 'tutorial' && !seen.has(keyOf(cell))) {
+    if (overview) {
+      const colors = { water: '#45c8d6', tree: '#538e60', crystal: '#ffdc64', rock: '#789696' }
+      diamond(c, t ? colors[t.kind] : '#b1d969', 49, 24.8)
+    } else if (g.mode !== 'tutorial' && !seen.has(keyOf(cell))) {
       diamond(c, noise(x, y) > 0.5 ? '#659ba1' : '#699fa3', 48.7, 24.3)
       line(c, '#b1d5c633', 1, -48, 0, 0, 24, 48, 0)
       if (noise(x, y) > 0.77) oval(c, '#e3f5df4f', 0, 0, 2, 1.5)
@@ -172,7 +246,7 @@ export function makeLand(g: World, room: Room, scale: number) {
     }
     c.restore()
   }
-  return { cvs, ratio }
+  return { cvs, ratio, left, top }
 }
 
 function cloud(c: Ctx, x: number, y: number, s: number, alpha: number) {

@@ -67,7 +67,14 @@ const roomLabel = (r: Room) => (r.enemy ? 'enemyBase' : r.core ? 'core' : 'site'
 export function Worlds({
   start,
 }: {
-  start: (slot: number, mode?: Mode, seed?: number, text?: string, overwrite?: boolean) => void
+  start: (
+    slot: number,
+    mode?: Mode,
+    seed?: number,
+    text?: string,
+    overwrite?: boolean,
+    size?: number
+  ) => void
 }) {
   const { t, d, send, notify } = useUI()
   const [restoring, setRestoring] = useState(false)
@@ -91,6 +98,7 @@ export function Worlds({
     }
   }
   const [chosen, choose] = useState<number>()
+  const [size, setSize] = useState(d.rules.size)
   const [mode, setMode] = useState<Mode>('tutorial')
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 1000000))
   const [confirmed, confirm] = useState(false)
@@ -109,6 +117,10 @@ export function Worlds({
                 <p>
                   {s
                     ? t(s.mode) +
+                      ' · ' +
+                      s.size +
+                      '×' +
+                      s.size +
                       ' · ' +
                       t('tick', s.tick) +
                       ' · ' +
@@ -206,6 +218,22 @@ export function Worlds({
                   {mode === m && <Check />}
                 </button>
               ))}
+              {mode !== 'tutorial' && (
+                <label className="row">
+                  <span className="grow">{t('roomSize')}</span>
+                  <select
+                    aria-label={t('roomSize')}
+                    value={size}
+                    onChange={(e) => setSize(Number(e.target.value))}
+                  >
+                    {d.rules.sizes.map((n) => (
+                      <option key={n} value={n}>
+                        {n} × {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <div className="row">
                 <NumberField label={t('seed')} n={seed} max={2147483647} set={setSeed} />
                 <Tool
@@ -227,7 +255,16 @@ export function Worlds({
             className="primary"
             disabled={(!!d.slots[chosen] && !confirmed) || (restoring && !file)}
             onClick={() =>
-              restoring ? restore(chosen) : start(chosen, mode, seed, undefined, confirmed)
+              restoring
+                ? restore(chosen)
+                : start(
+                    chosen,
+                    mode,
+                    seed,
+                    undefined,
+                    confirmed,
+                    mode === 'tutorial' ? d.rules.size : size
+                  )
             }
           >
             {t(restoring ? 'restore' : d.slots[chosen] ? 'replace' : 'new')}
@@ -392,7 +429,7 @@ export function Log({ jump }: { jump: (p: Point) => void }) {
 export function Lab({ room, automate }: { room: Room; automate: (u: Unit, name: string) => void }) {
   const { t, d, send, notify } = useUI()
   const furnaces = Object.values(d.world.units).filter(
-    (u) => u.home === room.id && u.kind === 'forge' && u.side === 'me'
+    (u) => u.home === room.id && u.kind === 'forge' && u.side === 'me' && !u.job && u.online
   )
   const [forgeId, setForgeId] = useState('')
   const forge = furnaces.find((u) => u.id === forgeId) || furnaces[0]
@@ -455,8 +492,8 @@ export function Lab({ room, automate }: { room: Room; automate: (u: Unit, name: 
                     >
                       {furnaces.map((u) => (
                         <option key={u.id} value={u.id}>
-                          {t('forge')} #{u.id} · ({local(u.x)}, {local(u.y)}) ·{' '}
-                          {cardName(u.cards[0], d, t)}
+                          {t('forge')} #{u.id} · ({local(u.x, d.world.size)}, {local(u.y, d.world.size)})
+                          · {cardName(u.cards[0], d, t)}
                         </option>
                       ))}
                     </select>
@@ -530,6 +567,17 @@ export function WorldMap({ room, go, locate, dispatch, active, ordering }: MapPr
   const destination =
     sites.find((s) => s.id === target) || sites.find((s) => s.id === room.id) || sites[0]
   const single = g.mode === 'tutorial'
+  const scale = 150 / g.size
+  const coord = (x: number) => (local(x, g.size) + Math.floor(g.size / 2)) * scale
+  const known: Record<string, string[]> = {}
+  for (const cell of g.seen) {
+    const [x, y] = cell.split(',').map(Number)
+    const id = roomOf({ x, y }, g.size)
+    if (!known[id]) known[id] = []
+    known[id].push(
+      'M' + (coord(x) / scale).toFixed(0) + ' ' + (coord(y) / scale).toFixed(0) + 'h1v1h-1Z'
+    )
+  }
   return (
     <Modal title={t('overview')} icon={Map} wide={!single}>
       <div className={single ? 'stack' : 'mapLayout'}>
@@ -542,7 +590,9 @@ export function WorldMap({ room, go, locate, dispatch, active, ordering }: MapPr
                 aria-pressed={room.id === r.id}
                 aria-label={t('room', roomName(r)) + ' · ' + t(roomLabel(r))}
                 style={
-                  g.mode === 'tutorial' ? {} : { gridColumn: r.cx / 15 + 2, gridRow: r.cy / 15 + 2 }
+                  g.mode === 'tutorial'
+                    ? {}
+                    : { gridColumn: r.cx / g.size + 2, gridRow: r.cy / g.size + 2 }
                 }
                 onClick={() => go(r)}
               >
@@ -552,29 +602,23 @@ export function WorldMap({ room, go, locate, dispatch, active, ordering }: MapPr
                   {g.mode === 'tutorial' ? (
                     <rect width="150" height="150" fill="#b2d576" rx={7} />
                   ) : (
-                    g.seen.map((k) => {
-                      const [x, y] = k.split(',').map(Number)
-                      return roomOf({ x, y }) === r.id ? (
-                        <rect
-                          key={k}
-                          x={(local(x) + 7) * 10}
-                          y={(local(y) + 7) * 10}
-                          width="10.1"
-                          height="10.1"
-                          fill="#b2d576"
-                        />
-                      ) : null
-                    })
+                    <path
+                      transform={'scale(' + scale + ')'}
+                      d={known[r.id]?.join(' ') || ''}
+                      fill="#b2d576"
+                      stroke="#b2d576"
+                      strokeWidth={0.08}
+                    />
                   )}
                   {g.tiles
-                    .filter((o) => roomOf(o) === r.id)
+                    .filter((o) => roomOf(o, g.size) === r.id)
                     .map((o) => (
                       <rect
                         key={keyOf(o)}
-                        x={(local(o.x) + 7) * 10}
-                        y={(local(o.y) + 7) * 10}
-                        width={10}
-                        height={10}
+                        x={coord(o.x)}
+                        y={coord(o.y)}
+                        width={scale}
+                        height={scale}
                         rx={2}
                         fill={
                           { water: '#2bbccf', crystal: '#ffbc26', tree: '#348869', rock: '#758785' }[
@@ -584,12 +628,12 @@ export function WorldMap({ room, go, locate, dispatch, active, ordering }: MapPr
                       />
                     ))}
                   {Object.values(g.units)
-                    .filter((u) => roomOf(u) === r.id)
+                    .filter((u) => roomOf(u, g.size) === r.id)
                     .map((u) => (
                       <circle
                         key={u.id}
-                        cx={(local(u.x) + 7) * 10 + 5}
-                        cy={(local(u.y) + 7) * 10 + 5}
+                        cx={coord(u.x) + scale / 2}
+                        cy={coord(u.y) + scale / 2}
                         r={u.kind === 'core' ? 7 : 4.7}
                         stroke="#174f56"
                         strokeWidth="1.5"
@@ -600,9 +644,9 @@ export function WorldMap({ room, go, locate, dispatch, active, ordering }: MapPr
                     <path
                       d={
                         'M' +
-                        ((local(r.x) + 7) * 10 + 5) +
+                        (coord(r.x) + scale / 2) +
                         ' ' +
-                        ((local(r.y) + 7) * 10 + 5) +
+                        (coord(r.y) + scale / 2) +
                         ' v-19 l13 6 -13 5'
                       }
                       stroke="#24495a"
@@ -646,7 +690,7 @@ export function WorldMap({ room, go, locate, dispatch, active, ordering }: MapPr
                 >
                   {sites.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {roomName(s)} · ({local(s.x)}, {local(s.y)})
+                      {roomName(s)} · ({local(s.x, g.size)}, {local(s.y, g.size)})
                     </option>
                   ))}
                 </select>
@@ -685,7 +729,7 @@ export function WorldMap({ room, go, locate, dispatch, active, ordering }: MapPr
                 <span className="grow">
                   <b>
                     {t(u.cards[0] === 'logger' ? 'logger' : u.kind)} #{u.id} ·{' '}
-                    {roomName(g.rooms[roomOf(u)])}
+                    {roomName(g.rooms[roomOf(u, g.size)])}
                   </b>
                   <small>
                     {t(u.status)} · {t('fuel')} {u.fuel}
@@ -859,7 +903,7 @@ export function Inspector({
   const { d, t, send, notify } = useUI()
   const [confirm, setConfirm] = useState(false)
   const g = d.world,
-    r = g.rooms[roomOf(cell)]
+    r = g.rooms[roomOf(cell, g.size)]
   const tile = g.tiles.find((p) => same(p, cell))
   const kind =
     u?.kind ||
@@ -903,7 +947,7 @@ export function Inspector({
           <h2>{t(label)}</h2>
           <small>
             {u ? t(u.side) + ' · ' : ''}
-            {t('room', roomName(r))} · ({local(cell.x)}, {local(cell.y)})
+            {t('room', roomName(r))} · ({local(cell.x, g.size)}, {local(cell.y, g.size)})
           </small>
         </div>
         <Tool icon={X} className="circle" onClick={exit} label={t('close')} />

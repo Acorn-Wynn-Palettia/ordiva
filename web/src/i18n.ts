@@ -256,6 +256,11 @@ const words: Record<string, [string, string]> = {
   ],
   nature: ['Terrain', '地形'],
   traffic: ['Routes & fuel', '路线与行动金'],
+  roomSize: ['Room size', '房间尺寸'],
+  badSize: [
+    'Choose a supported size. First light uses 15×15.',
+    '请选择支持的房间尺寸，晨光岛固定为 15×15。',
+  ],
   signal: ['Management network', '管理网络'],
   connected: ['Linked to {0} · {1} relays', '接入 {0} · 中继 {1} 跳'],
   offline: ['Disconnected · waiting for a link', '管理断联 · 等待恢复'],

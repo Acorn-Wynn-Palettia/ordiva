@@ -126,6 +126,7 @@ function App() {
   const [cardTarget, setCardTarget] = useState<{ id?: string; port: number; recipe?: string }>({
     port: 0,
   })
+  const [focusPoint, setFocusPoint] = useState<Point>()
   const [zoom, zoomTo] = useState(1),
     [reset, resetCam] = useState(0)
   const [toast, setToast] = useState<{ text: string; error: boolean }>()
@@ -280,13 +281,14 @@ function App() {
     setModal(undefined)
     pop('')
   }
-  function center() {
+  function center(point?: Point) {
+    setFocusPoint(point)
     zoomTo(1)
     resetCam((n) => n + 1)
     setHover(undefined)
   }
   function changeZoom(n: number) {
-    const min = g?.mode === 'tutorial' ? (innerWidth < 740 ? 0.52 : 0.72) : 0.42
+    const min = g?.mode === 'tutorial' ? (innerWidth < 740 ? 0.52 : 0.72) : (0.42 * 15) / (g?.size || 15)
     zoomTo(Math.min(3.25, Math.max(min, n)))
   }
   function cancel() {
@@ -297,8 +299,9 @@ function App() {
   }
   function jump(p: Point) {
     cancel()
-    focusRoom(roomOf(p))
-    center()
+    if (!g) return
+    focusRoom(roomOf(p, g.size))
+    center(p)
     pick(p)
     close()
   }
@@ -306,7 +309,7 @@ function App() {
     focusRoom((id) => {
       if (!offset || !g) return r.id
       const current = g.rooms[id] || r
-      return g.rooms[roomOf({ x: current.cx + offset.x, y: current.cy + offset.y })]?.id || id
+      return g.rooms[roomOf({ x: current.cx + offset.x, y: current.cy + offset.y }, g.size)]?.id || id
     })
     center()
     const pinned = typeof selected === 'string' && d?.world.units[selected]
@@ -316,8 +319,9 @@ function App() {
   function locate(u: Unit) {
     cancel()
     pick(u.id)
-    focusRoom(roomOf(u))
-    center()
+    if (!g) return
+    focusRoom(roomOf(u, g.size))
+    center({ x: u.x, y: u.y })
     close()
   }
   async function dispatch(u: Unit, r: Room, assault = false) {
@@ -330,17 +334,25 @@ function App() {
     })
     if (response) {
       locate(u)
+      center()
       focusRoom(r.id)
       notify(t('commanded'))
     }
   }
-  async function start(slot: number, mode?: Mode, seed?: number, text?: string, overwrite = false) {
+  async function start(
+    slot: number,
+    mode?: Mode,
+    seed?: number,
+    text?: string,
+    overwrite = false,
+    size = 15
+  ) {
     setPlaying(false)
     const data = await send(
       text !== undefined
         ? { op: 'restore', slot, text, overwrite }
         : mode
-          ? { op: 'new', mode, seed, slot, overwrite }
+          ? { op: 'new', mode, seed, slot, overwrite, size }
           : { op: 'switch', slot }
     )
     if (data) {
@@ -396,15 +408,15 @@ function App() {
       if (e.key === 'Escape') cancel()
       if (r && g && g.mode !== 'tutorial' && e.key.startsWith('Arrow')) {
         const step: Record<string, Point> = {
-          ArrowRight: { x: 15, y: 0 },
-          ArrowLeft: { x: -15, y: 0 },
-          ArrowUp: { x: 0, y: -15 },
-          ArrowDown: { x: 0, y: 15 },
+          ArrowRight: { x: g.size, y: 0 },
+          ArrowLeft: { x: -g.size, y: 0 },
+          ArrowUp: { x: 0, y: -g.size },
+          ArrowDown: { x: 0, y: g.size },
         }
         const offset = step[e.key]
         if (offset) {
           e.preventDefault()
-          const neighbor = g.rooms[roomOf({ x: r.cx + offset.x, y: r.cy + offset.y })]
+          const neighbor = g.rooms[roomOf({ x: r.cx + offset.x, y: r.cy + offset.y }, g.size)]
           if (neighbor) go(neighbor, offset)
         }
       }
@@ -454,12 +466,13 @@ function App() {
       : selected
         ? Object.values(g.units).find((u) => same(u, selected))
         : undefined
-  const cell = unit || (typeof selected === 'object' && g.rooms[roomOf(selected)] ? selected : undefined)
+  const cell =
+    unit || (typeof selected === 'object' && g.rooms[roomOf(selected, g.size)] ? selected : undefined)
   const room = r,
     data = d,
     world = g
   const orderer = order ? g.units[order.id] : undefined
-  const placementRoom = (hover && g.rooms[roomOf(hover)]) || room
+  const placementRoom = (hover && g.rooms[roomOf(hover, g.size)]) || room
   const buildLink = hover && link(g, d.rules, hover, placementRoom.id)
   const quote = build && data.rules.plans[build.kind]
   const fee = quote && buildLink ? shipping(d.rules, buildLink.hops, quote, !!build?.card) : 0
@@ -486,7 +499,9 @@ function App() {
           orderer.kind === 'guard' &&
           ((target?.side === 'enemy' &&
             distance(target, orderer) > (data.rules.plans.guard.range || 0)) ||
-            (!target && world.rooms[roomOf(p)].enemy && same(world.rooms[roomOf(p)], p))))
+            (!target &&
+              world.rooms[roomOf(p, world.size)].enemy &&
+              same(world.rooms[roomOf(p, world.size)], p))))
       const cmd = assault
         ? { op: 'order', action: 'assault', id: orderer.id, ...p }
         : target
@@ -589,6 +604,7 @@ function App() {
           order={!!orderer}
           layer={layer}
           zoom={zoom}
+          focusPoint={focusPoint}
           reset={reset}
           speed={speed}
           reduce={reduce}
@@ -717,7 +733,7 @@ function App() {
               label={t('zoomIn')}
               onClick={() => changeZoom(zoom * 1.2)}
             />
-            <Tool icon={Crosshair} className="plain" label={t('center')} onClick={center} />
+            <Tool icon={Crosshair} className="plain" label={t('center')} onClick={() => center()} />
             <Tool
               icon={Minus}
               className="plain"
@@ -726,10 +742,10 @@ function App() {
             />
           </div>
         </div>
-        {hover && g.rooms[roomOf(hover)] && (
+        {hover && g.rooms[roomOf(hover, g.size)] && (
           <div className="coords">
-            {roomName(g.rooms[roomOf(hover)])} · {t('localCoord')} ({local(hover.x)}, {local(hover.y)}) ·{' '}
-            {t('worldCoord')} ({hover.x}, {hover.y})
+            {roomName(g.rooms[roomOf(hover, g.size)])} · {t('localCoord')} ({local(hover.x, g.size)},{' '}
+            {local(hover.y, g.size)}) · {t('worldCoord')} ({hover.x}, {hover.y})
           </div>
         )}
         {layer !== 'nature' && (

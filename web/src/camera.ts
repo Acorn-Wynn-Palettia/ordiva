@@ -16,8 +16,8 @@ export function unproject(u: number, v: number) {
   return { x: (u / W + v / H) / 2, y: (v / H - u / W) / 2 }
 }
 
-export function roomAt(p: Point) {
-  return roomOf({ x: Math.round(p.x), y: Math.round(p.y) })
+export function roomAt(p: Point, size: number) {
+  return roomOf({ x: Math.round(p.x), y: Math.round(p.y) }, size)
 }
 
 export type Island = { room: Room; alpha: number }
@@ -30,19 +30,19 @@ function smooth(t: number) {
 // Pick a pair of actual room centers on each axis. A tie at the center
 // of an island is stable. At an outer edge choose the inward neighbor.
 export function windowAt(g: World, center: Point, zoom: number): Island[] {
-  const r = g.rooms[roomAt(center)]
+  const r = g.rooms[roomAt(center, g.size)]
   const result = [{ room: r, alpha: 1 }]
   if (zoom >= 1 || g.mode === 'tutorial') return result
   const neighbor = (value: number, origin: number) => {
-    const d = value < origin ? -15 : 15
+    const d = value < origin ? -g.size : g.size
     return Math.abs(origin + d) <= g.radius ? origin + d : origin - d
   }
   const cx = neighbor(center.x, r.cx),
     cy = neighbor(center.y, r.cy)
-  const dx = Math.abs(center.x - cx) - 7.5,
-    dy = Math.abs(center.y - cy) - 7.5
+  const dx = ((Math.abs(center.x - cx) - g.size / 2) * 15) / g.size,
+    dy = ((Math.abs(center.y - cy) - g.size / 2) * 15) / g.size
   function add(x: number, y: number, threshold: number) {
-    const room = g.rooms[roomOf({ x, y })]
+    const room = g.rooms[roomOf({ x, y }, g.size)]
     const alpha = smooth((1 - zoom - threshold) / 0.12)
     if (room && alpha > 0) result.push({ room, alpha })
   }
