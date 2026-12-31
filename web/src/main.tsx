@@ -30,9 +30,11 @@ import {
   Clock3,
   Target,
   MountainSnow,
+  ListChecks,
   RotateCcw,
 } from 'lucide-react'
 import { Board } from './Board'
+import { Selection, ShortcutEditor, readBindings, resolve, type Bindings } from './Selection'
 import { CardsDialog } from './CardsDialog'
 import { Help, Inspector, Lab, LayersDialog, Log, Outcome, Settings, WorldMap, Worlds } from './Panels'
 import { Icon, Tool, Context, Cost, ChipWorks, cardName, useUI } from './ui'
@@ -48,6 +50,7 @@ import {
   roomOf,
   local,
   same,
+  type BatchResult,
   type Build,
   type Command,
   type Data,
@@ -78,31 +81,42 @@ function put(key: string, value: string) {
 }
 const defaultLang: Lang =
   pref('lang') === 'zh' || (!pref('lang') && navigator.language.startsWith('zh')) ? 'zh' : 'en'
-const tools = [
-  'miner',
-  'logger',
-  'tower',
-  'wall',
-  'forge',
-  'guard',
-  'beacon',
-  'barracks',
-  'freighter',
-  'colonist',
-] as const
-type ToolName = (typeof tools)[number] | 'worker'
-const freeTools: ToolName[] = [
-  'worker',
-  'tower',
-  'wall',
-  'forge',
-  'guard',
-  'beacon',
-  'barracks',
-  'freighter',
-  'colonist',
-]
+type ToolName = Exclude<Kind, 'core' | 'raider' | 'harrier'> | 'miner' | 'logger'
+// Physical number keys remain stable even if the controls are regrouped.
+const buildDigits: Partial<Record<ToolName, string>> = {
+  worker: '1',
+  tower: '2',
+  wall: '3',
+  forge: '4',
+  guard: '5',
+  beacon: '6',
+  barracks: '7',
+  freighter: '8',
+  colonist: '9',
+}
+const lessonDigits: Partial<Record<ToolName, string>> = {
+  miner: '1',
+  logger: '2',
+  tower: '3',
+  wall: '4',
+  forge: '5',
+  guard: '6',
+  beacon: '7',
+  barracks: '8',
+}
+const groups: Record<string, ToolName[]> = {
+  haulGroup: ['miner', 'logger', 'worker', 'freighter'],
+  fightGroup: ['guard', 'tower', 'wall'],
+  makeGroup: ['forge', 'barracks'],
+  specialGroup: ['colonist', 'beacon'],
+}
 type ModalName = 'settings' | 'help' | 'worlds' | 'log' | 'layers' | 'map' | 'lab' | 'cards' | 'outcome'
+
+function batchText(results: BatchResult, t: ReturnType<typeof translator>) {
+  const lines = [t('equippedCount', results.applied)]
+  for (const [code, count] of Object.entries(results.skipped)) lines.push(count + ' × ' + t(code))
+  return lines.join(' · ')
+}
 
 function App() {
   const [lang, setLang] = useState(defaultLang)
@@ -119,6 +133,18 @@ function App() {
     [popover, pop] = useState('')
   const [roomId, focusRoom] = useState('0,0'),
     [layer, setLayer] = useState('nature')
+  const [group, setGroup] = useState<string[] | null>(null)
+  const [receipt, setReceipt] = useState<BatchResult>()
+  const [bindings, setBindings] = useState<Bindings>(() => readBindings(pref('cardBindings')))
+  function saveBindings(next: Bindings) {
+    setBindings(next)
+    put('cardBindings', JSON.stringify(next))
+  }
+  function selectGroup(ids: string[] | null) {
+    if (ids) setToast(undefined)
+    setGroup(ids)
+    setReceipt(undefined)
+  }
   const [selected, pick] = useState<string | Point>(),
     [hover, setHover] = useState<Point>()
   const [build, setBuild] = useState<Build & { tool: ToolName }>(),
@@ -141,7 +167,8 @@ function App() {
   }, [])
   const g = d?.world,
     r = g?.rooms[roomId] || g?.rooms['0,0']
-  const palette = g?.mode === 'tutorial' ? tools : freeTools
+  const keys = g?.mode === 'tutorial' ? lessonDigits : buildDigits
+  const [category, showCategory] = useState('haulGroup')
   const finished = g?.state === 'lost' || g?.state === 'won'
   const guest = !!d?.lan?.guest
   const waiting = g?.mode === 'duel' && !guest && !d?.lan?.joined && !finished
@@ -162,7 +189,8 @@ function App() {
           if (cmd.op === 'export') return data
           if ((cmd.op === 'read' || cmd.op === 'switch') && data.away && !data.lan?.active) {
             data = await play({ op: 'wake', rev: data.rev })
-            if (data.result) notify(translator(langNow.current)('caught', data.result))
+            if (typeof data.result === 'number')
+              notify(translator(langNow.current)('caught', data.result))
           }
           if (cmd.op === 'read') focusRoom(data.world.capital || '0,0')
           if (data.world.mode === 'duel' && !data.lan?.joined) setPlaying(false)
@@ -293,6 +321,7 @@ function App() {
   }
   function cancel() {
     pop('')
+    selectGroup(null)
     pick(undefined)
     setBuild(undefined)
     setOrder(undefined)
@@ -313,7 +342,7 @@ function App() {
     })
     center()
     const pinned = typeof selected === 'string' && d?.world.units[selected]
-    if (!order && !(pinned && pinned.side === 'me' && movable(pinned))) cancel()
+    if (!group && !order && !(pinned && pinned.side === 'me' && movable(pinned))) cancel()
     close()
   }
   function locate(u: Unit) {
@@ -373,11 +402,25 @@ function App() {
     setToast(undefined)
     const kind: Kind = tool === 'logger' || tool === 'miner' ? 'worker' : tool
     const key = d.world.mode === 'tutorial' ? (kind === 'worker' ? tool : d.rules.defaults[kind]) : null
+    selectGroup(null)
     pick(undefined)
     setOrder(undefined)
     pop('')
+    showCategory(Object.keys(groups).find((k) => groups[k].includes(tool)) || 'haulGroup')
     setBuild(build?.tool === tool ? undefined : { kind, tool, card: key || null })
     if (sfx) sound('pick')
+  }
+  const recipients =
+    group?.filter((id) => g?.units[id]?.side === 'me') ||
+    (typeof selected === 'string' && g?.units[selected]?.side === 'me' ? [selected] : [])
+  async function equipGroup(card: string) {
+    if (!g || finished || !g.library[card]) return
+    if (!recipients.length) return notify(t('selectFirst'), true)
+    const response = await send({ op: 'batch', ids: recipients, kind: g.library[card].target, card })
+    const results = response?.result
+    if (!results || typeof results !== 'object') return
+    if (group) setReceipt(results)
+    else notify(batchText(results, translator(langNow.current)), !results.applied)
   }
   function toggleClock() {
     if (guest) return
@@ -400,6 +443,16 @@ function App() {
         /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement)?.tagName)
       )
         return
+      if (e.shiftKey && /^Digit[0-9]$/.test(e.code)) {
+        e.preventDefault()
+        const bound = bindings[e.code.slice(-1)]
+        if (d && bound) {
+          const card = resolve(d, bound)
+          if (card) void equipGroup(card)
+          else notify(t('bindingGone'), true)
+        } else notify(t('unbound'), true)
+        return
+      }
       if (e.code === 'Space') {
         e.preventDefault()
         toggleClock()
@@ -420,7 +473,8 @@ function App() {
           if (neighbor) go(neighbor, offset)
         }
       }
-      if (/^[1-7]$/.test(e.key) && palette[Number(e.key) - 1]) buildWith(palette[Number(e.key) - 1])
+      const tool = (Object.keys(keys) as ToolName[]).find((k) => keys[k] === e.key)
+      if (tool) buildWith(tool)
       if (e.key === '?' || e.key === 'h') open('help')
       if (e.key === 'm') open('map')
       if (e.key === 'c') openCards()
@@ -476,8 +530,8 @@ function App() {
   const buildLink = hover && link(g, d.rules, hover, placementRoom.id)
   const quote = build && data.rules.plans[build.kind]
   const fee = quote && buildLink ? shipping(d.rules, buildLink.hops, quote, !!build?.card) : 0
-  const hasInspector = !!cell && !build && !orderer
-  async function selectCell(p: Point) {
+  const hasInspector = !!cell && !build && !orderer && !group
+  async function selectCell(p: Point, add = false) {
     if (popover) {
       pop('')
       return
@@ -517,6 +571,16 @@ function App() {
         if (movable(orderer)) pick(orderer.id)
         notify(t('commanded'))
       }
+      return
+    }
+    if (group || add) {
+      if (target?.side !== 'me') return notify(t('selectFirst'), true)
+      selectGroup(
+        recipients.includes(target.id)
+          ? recipients.filter((id) => id !== target.id)
+          : [...recipients, target.id]
+      )
+      pick(undefined)
       return
     }
     if (sfx) sound('pick')
@@ -575,6 +639,7 @@ function App() {
     outcome: <Outcome reset={() => open('worlds')} />,
     settings: (
       <Settings
+        shortcuts={<ShortcutEditor bindings={bindings} change={saveBindings} />}
         setLang={setLang}
         sfx={sfx}
         setSfx={setSfx}
@@ -589,7 +654,7 @@ function App() {
   return (
     <Context.Provider value={context}>
       <main
-        className={'game ' + (hasInspector ? 'inspecting ' : '') + (reduce ? 'reduce' : '')}
+        className={'game ' + (hasInspector || group ? 'inspecting ' : '') + (reduce ? 'reduce' : '')}
         onPointerDownCapture={() => {
           if (sfx) unlock()
         }}
@@ -600,6 +665,7 @@ function App() {
           rev={d.rev}
           room={room}
           selected={cell}
+          group={group || []}
           build={build}
           order={!!orderer}
           layer={layer}
@@ -698,6 +764,18 @@ function App() {
           finished={finished}
         />
         <div className="rail left">
+          <Tool
+            icon={ListChecks}
+            label={t('multi')}
+            className={'surface ' + (group ? 'highlight' : '')}
+            aria-pressed={!!group}
+            onClick={() => {
+              cancel()
+              if (!group) selectGroup(recipients)
+            }}
+          >
+            <span>{t('multi')}</span>
+          </Tool>
           <Tool icon={SquareStack} label={t('deck')} className="surface" onClick={() => openCards()}>
             <span>{t('deck')}</span>
           </Tool>
@@ -754,6 +832,16 @@ function App() {
             {layer.startsWith('custom:') ? layer.slice(7) : t(layer)}
             <X size={15} />
           </button>
+        )}
+        {group && (
+          <Selection
+            units={recipients.map((id) => g.units[id])}
+            change={selectGroup}
+            exit={cancel}
+            apply={equipGroup}
+            settings={() => open('settings')}
+            feedback={receipt ? batchText(receipt, t) : ''}
+          />
         )}
         {hasInspector && (
           <Inspector
@@ -840,36 +928,60 @@ function App() {
           className={'buildbar surface ' + (g.mode !== 'tutorial' ? 'free' : '')}
           aria-label={t('build')}
         >
-          {palette.map((k, i) => {
-            const kind = k === 'miner' || k === 'logger' ? 'worker' : k
-            const price = d.rules.plans[kind]
-            const active = build?.tool === k,
-              mark = !build && k === nextTool
-            return (
-              <button
-                className={'buildTool ' + (mark ? 'next' : '')}
-                key={k}
-                data-tool={k}
-                aria-label={t(k)}
-                disabled={!!finished}
-                aria-pressed={active}
-                onClick={() => buildWith(k)}
-              >
-                <kbd>{i + 1}</kbd>
-                <Icon name={k === 'miner' ? 'worker' : k} size={54} />
-                <b>{t(k)}</b>
-                {!build && (
-                  <span className="toolTip surface">
-                    <b>
-                      {t(k)} · {t('duration', d.rules.times[kind])}
-                    </b>
-                    <span>{t(k + 'Desc')}</span>
-                    <Cost price={price} card={g.mode === 'tutorial' && !!d.rules.defaults[kind]} />
-                  </span>
-                )}
+          <div className="buildTabs">
+            {Object.keys(groups).map((name) => (
+              <button key={name} aria-pressed={name === category} onClick={() => showCategory(name)}>
+                {t(name)}
               </button>
-            )
-          })}
+            ))}
+          </div>
+          {Object.entries(groups).map(([name, items]) => (
+            <div
+              key={name}
+              role="group"
+              aria-label={t(name)}
+              className={'buildSet ' + (name === category ? 'chosen' : '')}
+            >
+              <small>{t(name)}</small>
+              <div>
+                {items
+                  .filter((k) => keys[k])
+                  .map((k) => {
+                    const kind = k === 'miner' || k === 'logger' ? 'worker' : k
+                    const price = d.rules.plans[kind]
+                    const active = build?.tool === k,
+                      mark = !build && k === nextTool
+                    return (
+                      <button
+                        className={'buildTool ' + (mark ? 'next' : '')}
+                        key={k}
+                        data-tool={k}
+                        aria-label={t(k)}
+                        disabled={!!finished}
+                        aria-pressed={active}
+                        onClick={() => buildWith(k)}
+                      >
+                        <kbd>{keys[k]}</kbd>
+                        <Icon name={k === 'miner' ? 'worker' : k} size={54} />
+                        <b>{t(k)}</b>
+                        {!build && (
+                          <span className="toolTip surface">
+                            <b>
+                              {t(k)} · {t('duration', d.rules.times[kind])}
+                            </b>
+                            <span>{t(k + 'Desc')}</span>
+                            <Cost
+                              price={price}
+                              card={g.mode === 'tutorial' && !!d.rules.defaults[kind]}
+                            />
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
+              </div>
+            </div>
+          ))}
         </nav>
         {!modal && banner}
         {modal && dialogs[modal]}
@@ -911,7 +1023,8 @@ function Mission({
   const made = Object.values(g.units).some((u) =>
     task === 'logger' ? u.kind === 'worker' && u.cards[0] === 'logger' : u.job?.kind === task
   )
-  const action = tutorial && tools.some((key) => key === task) && !made ? (task as ToolName) : undefined
+  const action =
+    tutorial && Object.hasOwn(lessonDigits, task || '') && !made ? (task as ToolName) : undefined
   const showRun = !playing && (lesson === 'income' || made || lesson === 'alloy' || lesson === 'battle')
   const free = g.mode === 'peaceful' || end
   return (

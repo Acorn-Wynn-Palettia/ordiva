@@ -29,6 +29,7 @@ type BoardProps = {
   rev: number
   room: Room
   selected?: Point
+  group: string[]
   build?: Build
   order: boolean
   layer: Layer
@@ -37,7 +38,7 @@ type BoardProps = {
   reset: number
   speed: number
   reduce: boolean
-  onCell: (p: Point) => void
+  onCell: (p: Point, add: boolean) => void
   onZoom: (n: number) => void
   onRoom: (id: string) => void
   onHover: (p?: Point) => void
@@ -359,7 +360,7 @@ export function Board(props: BoardProps) {
           tile = tiles.get(key),
           unit = units.get(key)
         const active = hover && same(hover, cell),
-          picked = selected && same(selected, cell)
+          picked = (selected && same(selected, cell)) || !!(unit && p.group.includes(unit.id))
         c.save()
         c.globalAlpha = cell.alpha
         c.translate(px, py)
@@ -504,7 +505,7 @@ export function Board(props: BoardProps) {
               c,
               u.side !== 'me'
                 ? '#fd604e'
-                : actor?.id === u.id
+                : actor?.id === u.id || p.group.includes(u.id)
                   ? '#ffde42'
                   : u.kind === 'core'
                     ? '#eaffff'
@@ -741,7 +742,7 @@ export function Board(props: BoardProps) {
       if (!points.delete(e.pointerId)) return
       if (!moved && e.type === 'pointerup') {
         const cell = cellAt(e.offsetX, e.offsetY)
-        if (cell) current.current.onCell({ x: cell.x, y: cell.y })
+        if (cell) current.current.onCell({ x: cell.x, y: cell.y }, e.shiftKey)
         else current.current.onCancel()
       }
     }

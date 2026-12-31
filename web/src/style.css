@@ -2200,3 +2200,154 @@ section p {
 .region.hostile {
   border-color: #c94837;
 }
+
+/* The four categories share fixed order and have independent shortcut bindings. */
+.buildTabs {
+  display: none;
+}
+.buildSet {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+}
+.buildSet + .buildSet {
+  border-left: 1px solid #cedacf;
+  padding-left: 6px;
+}
+.buildSet > small {
+  color: #466961;
+  text-align: center;
+  font-size: 10px;
+  line-height: 12px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+}
+.buildSet > div {
+  display: flex;
+  gap: 4px;
+  min-height: 0;
+  flex: 1;
+}
+.buildSet .buildTool {
+  width: clamp(65px, 6.1vw, 86px);
+  padding: 0 2px;
+  min-height: 0;
+}
+.buildSet .buildTool canvas {
+  height: 43px !important;
+  width: 43px !important;
+}
+.buildSet .buildTool b {
+  font-size: 11px;
+}
+.linkState {
+  color: var(--teal);
+}
+.inspector progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--teal);
+}
+.kindCount {
+  font-size: 12px;
+  border-radius: 8px;
+  padding: 4px 8px;
+  background: var(--pale);
+}
+.keyCard {
+  min-width: 0;
+  max-width: 100%;
+  width: 52%;
+}
+.batchReport {
+  background: var(--pale);
+  border-radius: 10px;
+  padding: 8px;
+}
+.batch select {
+  max-width: 100%;
+  min-width: 0;
+}
+@media (min-width: 740px) {
+  .inspector {
+    max-height: calc(100dvh - var(--top) - 89px - var(--bar) - var(--floor));
+  }
+  .inspecting .layerTag {
+    top: auto;
+    bottom: calc(var(--bar) + var(--floor) + 10px);
+    right: calc(335px + var(--rail) + var(--margin));
+  }
+}
+@media (min-width: 740px) and (max-width: 945px) {
+  .buildSet .buildTool {
+    width: clamp(60px, 7.25vw, 68px);
+  }
+  .buildSet .buildTool b {
+    font-size: 10px;
+  }
+}
+@media (max-height: 635px) and (min-width: 740px) {
+  .buildSet .buildTool canvas {
+    width: 30px !important;
+    height: 30px !important;
+  }
+  .buildSet .buildTool b {
+    font-size: 9px;
+  }
+}
+@media (max-width: 739px) {
+  .buildbar,
+  .buildbar.free {
+    display: flex;
+    flex-direction: column;
+    height: 88px;
+    gap: 3px;
+    max-width: calc(100% - 16px);
+  }
+  .buildTabs {
+    display: flex;
+    align-items: center;
+    height: 21px;
+    gap: 2px;
+  }
+  .buildTabs button {
+    flex: 1;
+    font-size: 11px;
+    padding: 3px 1px;
+    border-radius: 8px;
+    color: var(--muted);
+  }
+  .buildTabs button[aria-pressed='true'] {
+    background: var(--pale);
+    color: var(--teal);
+  }
+  .buildSet > small,
+  .buildSet:not(.chosen) {
+    display: none;
+  }
+  .buildSet.chosen {
+    flex: 1;
+    border: 0;
+    padding: 0;
+  }
+  .buildSet .buildTool {
+    flex: 1;
+    width: auto;
+    gap: 1px;
+  }
+  .buildSet .buildTool canvas {
+    width: 34px !important;
+    height: 34px !important;
+  }
+  .buildSet .buildTool b {
+    font-size: 10px;
+  }
+  .placement,
+  .game > .toast {
+    bottom: calc(var(--floor) + 146px);
+  }
+  .inspector {
+    bottom: calc(var(--floor) + 96px);
+  }
+}

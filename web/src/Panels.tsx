@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   Dices,
   Download,
@@ -277,6 +277,7 @@ export function Worlds({
 }
 
 export function Settings({
+  shortcuts,
   setLang,
   sfx,
   setSfx,
@@ -284,6 +285,7 @@ export function Settings({
   setReduce,
   help,
 }: {
+  shortcuts: ReactNode
   setLang: (l: Lang) => void
   sfx: boolean
   setSfx: (n: boolean) => void
@@ -330,6 +332,7 @@ export function Settings({
             {t(reduce ? 'on' : 'off')}
           </button>
         </div>
+        {shortcuts}
         {!d.lan?.active && d.world.mode !== 'tutorial' && d.world.mode !== 'duel' && (
           <>
             <div className="row">

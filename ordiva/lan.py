@@ -24,6 +24,7 @@ GUEST_COMMANDS = {
     "unload",
     "attack",
     "load",
+    "batch",
     "mode",
     "supply",
     "repair",
@@ -260,7 +261,12 @@ class Coop:
         check(self.slot == book["slot"] and op not in LOCKED, "lanLocked")
         if self.duel and op == "export":
             check(book["saves"][self.slot]["state"] in ("won", "lost"), "lanLocked")
-        if guest and not self.duel and op in ("load", "build") and cmd.get("card") is not None:
+        if (
+            guest
+            and not self.duel
+            and op in ("load", "build", "batch")
+            and cmd.get("card") is not None
+        ):
             check(
                 isinstance(cmd["card"], str)
                 and cmd["card"] in public_cards(book["saves"][self.slot]),

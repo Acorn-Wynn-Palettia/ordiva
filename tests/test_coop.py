@@ -112,6 +112,9 @@ class CoopTest(unittest.TestCase):
         self.post("read", guest=True, headers={"Origin": "https://example.invalid"}, expected=403)
         self.post("restore", guest=True, rev=2, path="/api/restore", expected=403)
         self.post("load", guest=True, id="1", port=1, card=self.card, rev=2, expected=400)
+        self.post(
+            "batch", guest=True, ids=["1"], kind="worker", card=self.card, rev=2, expected=400
+        )
         self.post("switch", slot=0, rev=2, expected=400)
         self.post("load", id="1", port=1, card=self.card, rev=2)
         self.assertIn(self.card, self.post("read", guest=True)["world"]["library"])

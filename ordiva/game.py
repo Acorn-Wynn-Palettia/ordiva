@@ -327,6 +327,30 @@ class Game:
             u.update(mode="main" if key else "static", order=None, path=[], status="ready")
         self.event("loaded" if key else "unloaded", slot, u)
 
+    def batch(self, cmd):
+        """One seat and revision, independent paid installs in selection order."""
+        ids = cmd.get("ids")
+        key = cmd.get("card")
+        check(type(ids) is list and 1 <= len(ids) <= 130 and all(type(uid) is str for uid in ids))
+        check(len(ids) == len(set(ids)))
+        check(type(key) is str and key in self.team["library"], "badCard")
+        card = self.team["library"][key]
+        check(card["target"] == cmd.get("kind"), "wrongKind")
+        applied = 0
+        skipped = {}
+        for uid in ids:
+            unit = self.units.get(uid)
+            try:
+                check(unit and unit["side"] == self.side, "missing")
+                check(unit["kind"] == card["target"], "wrongKind")
+                self.managed(unit)
+                self.load_card({"port": 0, "card": key}, unit)
+                applied += 1
+            except Invalid as e:
+                reason = str(e)
+                skipped[reason] = skipped.get(reason, 0) + 1
+        return {"applied": applied, "skipped": skipped}
+
     def register(self, cmd):
         card = parse(cmd["text"]) if "text" in cmd else validate(cmd.get("card"))
         check_recipes(card, self.team["blueprints"])
@@ -450,6 +474,8 @@ class Game:
             count = cmd.get("count", 1)
             check(integer(count, 1, 48))
             self.advance(count)
+        elif op == "batch":
+            return self.batch(cmd)
         elif op == "build":
             return self.build(cmd)
         elif op == "lesson":

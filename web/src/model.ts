@@ -115,6 +115,7 @@ export type Rules = {
 }
 export type Slot = Pick<World, 'mode' | 'state' | 'seed' | 'tick' | 'size'> & { saved: number }
 export type Host = { enabled: boolean; tokens: number; fee: number }
+export type BatchResult = { applied: number; skipped: Record<string, number> }
 export type Data = {
   world: World
   rules: Rules
@@ -123,7 +124,7 @@ export type Data = {
   slots: (Slot | null)[]
   away: boolean
   awayMax: number
-  result?: string | number
+  result?: string | number | BatchResult
   lan?: {
     active: boolean
     internet?: boolean

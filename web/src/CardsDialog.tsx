@@ -18,6 +18,8 @@ import { hostRequest } from './transport'
 import { Icon, Modal, NumberField, Tabs, Tool, cardName, useUI } from './ui'
 import {
   available,
+  link,
+  shipping,
   needsRecipe,
   roomName,
   type Card,
@@ -74,6 +76,7 @@ export function CardsDialog({ unit, port, recipe }: Props) {
   const [json, showJson] = useState('')
   const { world: g, rules } = d
   const payer = unit && g.rooms[unit.home]
+  const fee = unit ? shipping(rules, link(g, rules, unit)?.hops || 0, { chips: rules.chipFee }) : 0
   const editable = !d.lan?.guest || g.mode === 'duel'
   function changeTarget(k: Kind) {
     setTarget(k)
@@ -200,6 +203,7 @@ export function CardsDialog({ unit, port, recipe }: Props) {
                     {t('needChip')} {roomName(payer)}
                   </p>
                 )}
+                {unit && !unit.online && <p className="danger">{t('offline')}</p>}
                 {unit ? (
                   <div className="row wraps">
                     <button
@@ -207,16 +211,28 @@ export function CardsDialog({ unit, port, recipe }: Props) {
                       disabled={
                         unit.cards[port] === active ||
                         !available(selected, g) ||
-                        (!!payer && payer.chips < rules.chipFee)
+                        !unit.online ||
+                        !!unit.job ||
+                        (!!payer && (payer.chips < rules.chipFee || payer.credit < fee))
                       }
                       onClick={() => equip(active)}
                     >
                       {t('useCard')}
                       <Icon name="chip" size={21} />
                       {rules.chipFee}
+                      {fee > 0 && (
+                        <>
+                          <Icon name="credit" size={21} />
+                          {fee}
+                        </>
+                      )}
                     </button>
                     {unit.cards[port] && (
-                      <button className="soft" onClick={() => equip(null)}>
+                      <button
+                        className="soft"
+                        disabled={!unit.online || !!unit.job}
+                        onClick={() => equip(null)}
+                      >
                         {t('removeCard')}
                       </button>
                     )}
