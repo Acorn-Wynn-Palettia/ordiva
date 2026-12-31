@@ -104,6 +104,9 @@ export function Worlds({
   const [mode, setMode] = useState<Mode>('tutorial')
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 1000000))
   const [confirmed, confirm] = useState(false)
+  const battle = mode === 'rival' || mode === 'duel'
+  const referenceSeed = battle ? 5 : 3
+  const isolated = Math.floor(size / 2) > d.rules.signal
   return (
     <Modal title={t('worlds')} icon={PanelLeft}>
       {chosen === undefined ? (
@@ -255,6 +258,25 @@ export function Worlds({
                     ))}
                   </select>
                 </label>
+              )}
+              {mode !== 'tutorial' && (isolated || (battle && seed !== referenceSeed)) && (
+                <div className="stack tight subpanel">
+                  <small role="status" className={isolated ? 'danger' : undefined}>
+                    {isolated
+                      ? t(mode === 'peaceful' ? 'isolatedBuild' : 'isolatedGoal', d.rules.signal)
+                      : t('islandRoutes', d.rules.signal)}
+                  </small>
+                  <button
+                    type="button"
+                    className="soft"
+                    onClick={() => {
+                      setSize(d.rules.size)
+                      setSeed(referenceSeed)
+                    }}
+                  >
+                    {t('connectedMap', d.rules.size, referenceSeed)}
+                  </button>
+                </div>
               )}
               <div className="row">
                 <NumberField label={t('seed')} n={seed} max={2147483647} set={setSeed} />

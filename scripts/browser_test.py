@@ -245,8 +245,13 @@ def run(url, out, full, headless, *, desktop=None):
                 "63",
                 "127",
             ]
+            size.select_option("31")
+            expect(loc("dialog")).to_contain_text("cannot settle another island")
+            click("Use 15×15 · seed 3 for a crossing")
+            expect(size).to_have_value("15")
+            expect(loc("dialog input[type=number]")).to_have_value("3")
             size.select_option("127")
-            loc("dialog input[type=number]").fill("3")
+            expect(loc("dialog")).to_contain_text("Relays reach 8 tiles")
             click("Start a new world")
             expect(loc(".time")).to_have_text("Tick 0")
             loc("[data-tool=worker]").click()
@@ -337,6 +342,7 @@ def run(url, out, full, headless, *, desktop=None):
             p.reload()
             expect(loc(".time")).to_have_text("Tick 3", timeout=45000)
             cell(2, 0)
+            expect(loc(".inspector h2")).to_have_text("Forester")
             p.keyboard.press("Shift+3")
             expect(loc(".toast")).to_contain_text("Already installed")
             p.keyboard.press("Escape")

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { diamond, ink, line, noise, oval, box, sprite, type Ctx } from './art'
 import { framing, roomAt, unproject, windowAt } from './camera'
 import { cells, frame, glint, glow, makeLand, project, sky } from './terrain'
@@ -100,7 +100,9 @@ export function Board(props: BoardProps) {
   const ref = useRef<HTMLCanvasElement>(null)
   const current = useRef(props)
   current.current = props
-  useEffect(() => {
+  // The save's clock and board appear together. Do not drop the first
+  // selection between the initial paint and installation of the handlers.
+  useLayoutEffect(() => {
     const canvas = ref.current!,
       c = canvas.getContext('2d', { alpha: false })!
     let w = 0,
@@ -776,6 +778,13 @@ export function Board(props: BoardProps) {
       current.current.onHover()
       dirty = true
     }
+    function resetPress() {
+      points.clear()
+      moved = false
+      leave()
+    }
+    window.addEventListener('blur', resetPress)
+    canvas.addEventListener('lostpointercapture', up)
     canvas.addEventListener('pointerdown', down)
     canvas.addEventListener('pointermove', over)
     canvas.addEventListener('pointerup', up)
@@ -785,6 +794,8 @@ export function Board(props: BoardProps) {
     return () => {
       cancelAnimationFrame(raf)
       observer.disconnect()
+      window.removeEventListener('blur', resetPress)
+      canvas.removeEventListener('lostpointercapture', up)
       canvas.removeEventListener('pointerdown', down)
       canvas.removeEventListener('pointermove', over)
       canvas.removeEventListener('pointerup', up)

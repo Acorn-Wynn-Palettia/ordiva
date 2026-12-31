@@ -306,6 +306,19 @@ const words: Record<string, [string, string]> = {
   unbound: ['No card bound', '未绑定卡片'],
   selectFirst: ['Select a friendly unit first.', '请先选中己方实体。'],
   roomSize: ['Room size', '房间尺寸'],
+  isolatedGoal: [
+    'Relays reach {0} tiles. On this size they cannot reach a neighboring flag, so the victory objective is out of reach. You can still play on your starting island.',
+    '中继半径固定为 {0} 格。此尺寸下信号无法接到邻岛旗标，无法达成胜利目标，仍可在主岛经营。',
+  ],
+  isolatedBuild: [
+    'Relays reach {0} tiles. On this size you can build on your home island, but cannot settle another island.',
+    '中继半径固定为 {0} 格。此尺寸下可以经营主岛，无法殖民邻岛。',
+  ],
+  islandRoutes: [
+    'Relay range is {0} tiles. Some seeds leave one or both sides without a route to the central flag.',
+    '中继半径固定为 {0} 格。部分种子下，一方或双方的网络可能无法接到中岛旗标。',
+  ],
+  connectedMap: ['Use {0}×{0} · seed {1} for a crossing', '改用可跨岛地图 · {0}×{0} · 种子 {1}'],
   badSize: [
     'Choose a supported size. First light uses 15×15.',
     '请选择支持的房间尺寸，晨光岛固定为 15×15。',
