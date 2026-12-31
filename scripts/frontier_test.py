@@ -30,6 +30,16 @@ def play(p, out):
     def now():
         return int(loc(".time").inner_text().split()[-1])
 
+    def step_exactly(count):
+        # The last accelerated tick can still be in flight when Pause is clicked.
+        # Use the paused step control and observe every committed reply before reloading.
+        tick = now()
+        for _ in range(count):
+            click("Advance one tick")
+            tick += 1
+            expect(loc(".time")).to_have_text(f"Tick {tick}")
+        return tick
+
     def build(key, kind, x, y, card=None):
         expect(loc(f'[data-tool="{kind}"] kbd')).to_have_text(key)
         p.keyboard.press(key)
@@ -131,15 +141,14 @@ def play(p, out):
     expect(loc(".cardView")).to_contain_text("keep 12")
     loc(".cardView .primary").click()
     expect(loc(".ports")).to_contain_text("New freight route")
-    run_to(now() + 4)
+    tick = step_exactly(4)
     guide(5)
-    tick = now()
+    expect(loc(".inspector")).to_contain_text("Timber 3")
+    expect(loc(".inspector")).to_contain_text("24 / 384")
     p.reload()
     expect(loc(".time")).to_have_text(f"Tick {tick}", timeout=60000)
     guide(5)
-    for _ in range(3):
-        click("Game speed")
-    run_to(tick + 19)
+    step_exactly(19)
     expect(loc(".mission h2")).to_have_text("Frontier")
     p.keyboard.press("ArrowRight")
     expect(loc(".mapBtn")).to_have_text("C2")
@@ -154,7 +163,7 @@ def play(p, out):
     expect(loc(".placement")).to_be_visible()
     tile(p, 7, 0)
     expect(loc(".placement")).not_to_be_visible()
-    run_to(now() + 5)
+    step_exactly(5)
     tile(p, 7, 0)
     expect(loc(".inspector h2")).to_have_text("Beacon")
     expect(loc(".inspector")).to_contain_text("Linked to B2")
