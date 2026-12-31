@@ -782,7 +782,7 @@ function App() {
           <Tool
             icon={FlaskConical}
             label={t('resources')}
-            className={'surface ' + (hint === 'recipe' ? 'highlight' : '')}
+            className="surface"
             onClick={() => open('lab')}
           >
             <span>{t('resources')}</span>
@@ -1032,7 +1032,13 @@ function Mission({
       <button className="questLine" aria-expanded={!collapsed} onClick={() => set(!collapsed)}>
         {tutorial ? <Compass size={18} /> : <MountainSnow size={18} />}
         <span>{t(tutorial ? 'guide' : 'quests')}</span>
-        <b>{tutorial ? Math.min(a + 1, 8) + ' / 8' : free || battle ? t('tick', g.tick) : wave}</b>
+        <b>
+          {tutorial
+            ? Math.min(a + 1, rules.lessons.length) + ' / ' + rules.lessons.length
+            : free || battle
+              ? t('tick', g.tick)
+              : wave}
+        </b>
         {collapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
       </button>
       {!collapsed && (
@@ -1108,11 +1114,6 @@ function Mission({
                 <ShieldAlert size={17} />
                 {t('summon')}
               </button>
-            ) : tutorial && lesson === 'recipe' ? (
-              <button className="primary" onClick={() => open('lab')}>
-                <FlaskConical size={16} />
-                {t('invent')}
-              </button>
             ) : action ? (
               <button className="primary" onClick={() => choose(action)}>
                 <Hammer size={16} />
@@ -1129,7 +1130,7 @@ function Mission({
                 {tutorial && lesson === 'battle' ? wave : t('tick', g.tick)}
               </span>
             )}
-            {!end && tutorial && a < 8 && !finished && (
+            {!end && tutorial && a < rules.lessons.length && !finished && (
               <button className="skip" onClick={() => send({ op: 'lesson' })}>
                 {t('skip')}
                 <ChevronRight size={14} />

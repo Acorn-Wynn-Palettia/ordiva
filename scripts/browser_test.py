@@ -124,7 +124,7 @@ def run(url, out, full, headless, *, desktop=None):
             expect(loc(".speed")).to_have_text("8×")
 
         def goal(n, timeout=16000):
-            expect(loc(".questLine b")).to_have_text(f"{n} / 8", timeout=timeout)
+            expect(loc(".questLine b")).to_have_text(f"{n} / 7", timeout=timeout)
 
         def halt():
             click("Pause")
@@ -135,9 +135,6 @@ def run(url, out, full, headless, *, desktop=None):
 
         def start():
             click("Run")
-
-        def show(label):
-            expect(p.get_by_text(label, exact=True).first).to_be_visible()
 
         def record(msg):
             print(f"{msg}   {loc('.time').inner_text()}   credits={credits()}", flush=True)
@@ -159,31 +156,27 @@ def run(url, out, full, headless, *, desktop=None):
         assert int(loc('[data-item="wood"] b').inner_text()) >= 4
         record("PASS produced timber")
         build("tower", 1, 0, "sentry")
-        goal(4)
-        build("forge", 1, 1, "foundry")
-        goal(5)
         start()
+        goal(4)
+        halt()
+        build("forge", 1, 1, "foundry")
+        start()
+        goal(5)
         goal(6)
         halt()
         record("PASS forged three alloy")
-        click("New material")
-        click("Register recipe")
-        show("Sun glass × 0")
-        loc(".modalBody button").filter(has_text="Produce").click()
-        show("Sun glass × 1")
-        click("Recycle")
-        show("Sun glass × 0")
-        click("Close")
-        goal(7)
+        expect(loc(".mission h2")).to_have_text("Light the beacon")
         if credits() < 95 or int(loc('[data-item="wood"] b').inner_text()) < 4:
             start()
             p.wait_for_function("""() => +document.querySelector('[data-item=credit] b').textContent>=150
               && +document.querySelector('[data-item=wood] b').textContent>=8""")
             halt()
         build("beacon", -1, 1)
-        goal(8)
+        start()
+        goal(7)
+        halt()
         shot("settlement")
-        record("PASS recipe and beacon")
+        record("PASS beacon after alloy without registering a recipe")
         start()
         expect(loc(".warning")).to_contain_text("Raid in progress", timeout=9000)
         halt()
@@ -311,7 +304,7 @@ def run(url, out, full, headless, *, desktop=None):
             loc(".saveRow").nth(2).get_by_role("button", name="New world").click()
             loc("dialog input[type=number]").fill("3")
             click("Start a new world")
-            for n in range(1, 9):
+            for n in range(1, 8):
                 goal(n)
                 click("Skip")
             expect(loc(".mission h2")).to_have_text("Explore the island")
@@ -361,7 +354,7 @@ def run(url, out, full, headless, *, desktop=None):
             click("设置")
             click("English")
             click("Close")
-            record("PASS 8 skips and live language switch")
+            record("PASS 7 skips and live language switch")
             p.set_viewport_size({"width": 1440, "height": 900})
             p.wait_for_timeout(320)
             exercise(p, out, 3)

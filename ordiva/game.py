@@ -1137,7 +1137,6 @@ class Game:
                 "tower" in kinds,
                 "forge" in kinds,
                 g["stats"]["forged"] >= 3,
-                bool(g["blueprints"]),
                 "beacon" in kinds,
                 bool(won),
             ]

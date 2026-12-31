@@ -590,11 +590,6 @@ const words: Record<string, [string, string]> = {
     'Keep the clock running. The foundry saves 100 credits before it refines.',
     '保持运行。基地库存达到 100 晶币，熔炉就会自动冶炼。',
   ],
-  goal_recipe: ['Invent a material', '定义一种新资源'],
-  guide_recipe: [
-    'Name a material and set a recipe. Its value must be below the cost of its ingredients.',
-    '命名材料并设定配方，产物价值必须低于原料总值。',
-  ],
   goal_beacon: ['Light the beacon', '点亮信标'],
   guide_beacon: [
     'Build near a sentry. The first raid arrives 28 ticks after construction.',

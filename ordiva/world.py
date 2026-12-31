@@ -80,7 +80,7 @@ STEPS = ((1, 0), (0, 1), (-1, 0), (0, -1))
 BATTLES = ("duel", "rival")
 CAPITALS = {"me": "-1,0", "opponent": "1,0"}
 MODES = ("tutorial", "frontier", "peaceful", *BATTLES)
-LESSONS = ("income", "timber", "tower", "forge", "alloy", "recipe", "beacon", "battle")
+LESSONS = ("income", "timber", "tower", "forge", "alloy", "beacon", "battle")
 
 
 def account(g, side):
@@ -322,6 +322,12 @@ def upgrade_world(g):
         _upgrade_inventory(g)
     check("size" not in g, "version")
     g["size"] = SIZE
+    if g["mode"] == "tutorial":
+        # The former recipe step (index five) and the following beacon step
+        # now both lead to the beacon. Preserve previous skips and completion.
+        check(integer(g["lesson"], 0, len(LESSONS) + 1))
+        if g["lesson"] > 5:
+            g["lesson"] -= 1
     for room in g["rooms"].values():
         check("repair" not in room, "version")
         room["repair"] = None

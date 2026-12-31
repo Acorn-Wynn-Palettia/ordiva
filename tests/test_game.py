@@ -92,10 +92,6 @@ class RulesTest(unittest.TestCase):
                 self.build("tower", 1, 0, "sentry")
             if t == 15:
                 self.build("forge", 1, 1, "foundry")
-            if t == 35:
-                self.sim.run(
-                    dict(op="recipe", name="Glass", credit=10, wood=1, value=15, room="0,0")
-                )
             if t == 58:
                 self.build("beacon", -1, 1)
             self.sim.run(dict(op="tick"))
@@ -103,15 +99,31 @@ class RulesTest(unittest.TestCase):
                 break
         self.assertEqual(self.g["state"], "won")
         self.assertEqual(self.g["stats"]["kills"], 6)
-        self.assertEqual(self.g["lesson"], 8)
+        self.assertEqual(self.g["lesson"], 7)
+        self.assertFalse(self.g["blueprints"])
         self.sim.run({"op": "resume"})
         self.assertEqual(self.g["state"], "endless")
 
     def test_all_lessons_skip_including_first(self):
-        for i in range(8):
+        for i in range(7):
             self.assertEqual(self.g["lesson"], i)
             self.sim.run({"op": "lesson"})
-        self.assertEqual(self.g["lesson"], 8)
+        self.assertEqual(self.g["lesson"], 7)
+
+    def test_old_lessons_map_to_same_objective(self):
+        from ordiva.world import LESSONS, upgrade_world
+
+        self.assertNotIn("recipe", LESSONS)
+        for before, now in enumerate((0, 1, 2, 3, 4, 5, 5, 6, 7)):
+            g = fresh(seed=3)
+            g.update(version=3, lesson=before)
+            del g["size"]
+            del g["rooms"]["0,0"]["repair"]
+            for u in g["units"].values():
+                del u["job"], u["freight"]
+            upgrade_world(g)
+            upgrade_world(g)
+            self.assertEqual(g["lesson"], now)
 
     def test_undefended_game_loses(self):
         g = fresh("frontier", 20)
