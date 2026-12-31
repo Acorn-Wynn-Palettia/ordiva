@@ -475,8 +475,12 @@ const words: Record<string, [string, string]> = {
     '从晶簇采集晶币，运回基地入库。',
   ],
   towerDesc: [
-    'Fires at enemies within 4 tiles. Each shot costs 2 credits.',
-    '攻击 4 格内的敌人，每发消耗 2 晶币。',
+    'Fires at enemies within 4 tiles. Each shot costs 2 credits plus relay fees.',
+    '攻击 4 格内的敌人，每发 2 晶币，经中继另计损耗。',
+  ],
+  towerCost: [
+    'Fires within {0} tiles. Each shot costs {1} credits on this route.',
+    '攻击 {0} 格内的敌人，按当前线路每发消耗 {1} 晶币。',
   ],
   wallDesc: [
     'Absorbs damage and redirects raiders. Keep docks clear.',

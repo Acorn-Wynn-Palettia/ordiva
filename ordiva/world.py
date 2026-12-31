@@ -74,6 +74,7 @@ PRICES = {
     "smelt": {"credit": 28, "wood": 2},
     "chips": {"credit": 48, "wood": 2},
     "repair": {"credit": 12},
+    "shot": {"credit": 2},
     "expand": {"credit": 45, "wood": 6, "alloy": 2},
 }
 STEPS = ((1, 0), (0, 1), (-1, 0), (0, -1))

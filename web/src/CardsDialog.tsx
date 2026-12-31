@@ -18,7 +18,7 @@ import { hostRequest } from './transport'
 import { Icon, Modal, NumberField, Tabs, Tool, cardName, useUI } from './ui'
 import {
   available,
-  link,
+  unitLink,
   shipping,
   needsRecipe,
   roomName,
@@ -76,7 +76,7 @@ export function CardsDialog({ unit, port, recipe }: Props) {
   const [json, showJson] = useState('')
   const { world: g, rules } = d
   const payer = unit && g.rooms[unit.home]
-  const fee = unit ? shipping(rules, link(g, rules, unit)?.hops || 0, { chips: rules.chipFee }) : 0
+  const fee = unit ? shipping(rules, unitLink(g, unit)?.hops || 0, { chips: rules.chipFee }) : 0
   const editable = !d.lan?.guest || g.mode === 'duel'
   function changeTarget(k: Kind) {
     setTarget(k)

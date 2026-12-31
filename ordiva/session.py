@@ -167,12 +167,16 @@ def player_view(g, side="me"):
                 view["gates"].append(point)
     net = Network(g, side)
     view["network"] = net.nodes
-    view["units"] = {
-        uid: {**u, "online": job_active(net, g["units"], u) if u["job"] else net.live(u)}
-        if u["side"] == "me"
-        else u
-        for uid, u in view["units"].items()
-    }
+    # Send only our actual source. The nearest foreign island on the same
+    # team may cover a building without supplying any of its operations.
+    units = dict(view["units"])
+    for uid, u in view["units"].items():
+        if u["side"] != "me":
+            continue
+        node = net.connection(u)
+        online = node is not None and (not u["job"] or job_active(net, g["units"], u))
+        units[uid] = {**u, "online": online, "via": node["id"] if online else None}
+    view["units"] = units
     return view
 
 

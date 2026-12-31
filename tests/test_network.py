@@ -76,6 +76,48 @@ class NetworkRules(unittest.TestCase):
         self.s.remove(c)
         self.assertFalse(self.s.net.live(self.unit))
 
+    def test_fixed_workshop_uses_its_actual_relay_even_inside_another_base_radius(self):
+        g = fresh("peaceful", 2)
+        s = Game(g)
+        base, other = g["rooms"]["0,0"], g["rooms"]["1,0"]
+        base.update(credit=200, chips=4)
+        other.update(core=s.add("core", pos(other), other["id"])["id"], credit=300)
+        relay = s.add("beacon", (5, 0), base["id"])
+        tower = s.add("tower", (7, 1), base["id"])
+        enemy = s.add("raider", (8, 0), base["id"], side="wild")
+        self.assertEqual(s.net.channel(pos(tower))["home"], other["id"])
+        s.run(dict(op="load", id=tower["id"], card="sentry", port=0))
+        self.assertEqual((base["credit"], base["chips"]), (196, 2))
+        s.run(dict(op="attack", id=tower["id"], target=enemy["id"]))
+        self.assertEqual((base["credit"], enemy["hp"]), (193, 14))
+        view = player_view(g)
+        self.assertEqual(view["units"][tower["id"]]["via"], relay["id"])
+        tower["hp"] -= 24
+        s.run(dict(op="repair", id=tower["id"]))
+        self.assertEqual((base["credit"], other["credit"]), (180, 300))
+        self.assertEqual(base["repair"]["id"], tower["id"])
+        s.remove(relay)
+        self.assertIsNone(player_view(g)["units"][tower["id"]]["via"])
+        s.advance(1)
+        self.assertEqual(base["repair"]["left"], 6)
+
+    def test_mobiles_use_the_covering_base_without_needing_their_home_link(self):
+        g = fresh("peaceful", 2)
+        s = Game(g)
+        base, other = g["rooms"]["0,0"], g["rooms"]["1,0"]
+        base.update(credit=200)
+        other.update(core=s.add("core", pos(other), other["id"])["id"], credit=300)
+        guard = s.add("guard", (7, 1), base["id"])
+        guard.update(fuel=8, hp=45)
+        self.assertNotIn((base["id"], pos(guard)), s.net.local)
+        self.assertEqual(player_view(g)["units"][guard["id"]]["via"], other["core"])
+        s.run(dict(op="supply", id=guard["id"]))
+        s.run(dict(op="repair", id=guard["id"]))
+        self.assertEqual((base["credit"], other["credit"]), (200, 248))
+        self.assertEqual(guard["fuel"], 48)
+        s.advance(6)
+        self.assertEqual(guard["hp"], 69)
+
     def test_signal_does_not_grant_room_ownership(self):
         self.assertIn((9, 0), self.s.net.cover)
         with self.assertRaisesRegex(Invalid, "noBase"):

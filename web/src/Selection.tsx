@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Check, Keyboard, ListChecks, X } from 'lucide-react'
-import { available, link, shipping, type Card, type Data, type Kind, type Unit } from './model'
+import { available, unitLink, shipping, type Card, type Data, type Kind, type Unit } from './model'
 import { cardName, Tool, useUI } from './ui'
 
 export type Binding = { kind: Kind; card: string; signature?: number }
@@ -154,7 +154,7 @@ export function Selection({
   const compatible = units.filter((u) => u.kind === card?.target)
   const ready = compatible.filter((u) => u.online && !u.job && u.cards[0] !== key)
   const fees = ready.reduce(
-    (total, u) => total + shipping(d.rules, link(g, d.rules, u)?.hops || 0, { chips: d.rules.chipFee }),
+    (total, u) => total + shipping(d.rules, unitLink(g, u)?.hops || 0, { chips: d.rules.chipFee }),
     0
   )
   const counts = new Map<Kind, number>()

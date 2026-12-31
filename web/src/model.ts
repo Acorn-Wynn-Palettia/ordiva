@@ -28,6 +28,7 @@ export type Unit = Point & {
   home: string
   hp: number
   online: boolean
+  via?: string | null
   freight: Record<string, number>
   job: { kind: Kind; producer: string; left: number } | null
   fuel: number
@@ -165,6 +166,10 @@ export const roomName = (room: Room) => {
 
 export function link(g: World, rules: Rules, p: Point, home?: string) {
   return g.network.find((n) => (!home || n.home === home) && distance(p, n) <= rules.signal)
+}
+export function unitLink(g: World, unit: Unit) {
+  const via = g.units[unit.id]?.via
+  return via ? g.network.find((node) => node.id === via) : undefined
 }
 export function shipping(rules: Rules, hops: number, cost: Record<string, number>, card = false) {
   const value = Object.entries(rules.rates).reduce((sum, [k, v]) => sum + v * (cost[k] || 0), 0)

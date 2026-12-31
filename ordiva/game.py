@@ -161,7 +161,9 @@ class Game:
 
     def managed(self, u):
         check(not u.get("job"), "building")
-        check(self.net.live(u), "offline")
+        node = self.net.connection(u)
+        check(node is not None, "offline")
+        return node
 
     def event(self, code, n=0, origin=None, *, side=None):
         log = account(self.g, side or self.side)["log"]
@@ -323,7 +325,7 @@ class Game:
                 target = u["kind"]
             room = self.room(u["home"])
             self.card(key, target, room)
-            pay(self.team, room, delivered({"chips": FEE}, self.net.hops(pos(u))))
+            pay(self.team, room, delivered({"chips": FEE}, self.managed(u)["hops"]))
             room["chips"] -= FEE
         u["cards"][slot] = key
         if slot == 0:
@@ -447,9 +449,8 @@ class Game:
         ):
             self.craft("chips", room)
 
-    def repair(self, u, room):
-        self.managed(u)
-        node = self.net.channel(pos(u))
+    def repair(self, u):
+        node = self.managed(u)
         room = self.room(node["home"])
         check(u["hp"] < max_hp(u), "full")
         check(
@@ -504,7 +505,7 @@ class Game:
             return self.expand(cmd)
         else:
             u = self.own(cmd.get("id"))
-            self.managed(u)
+            node = self.managed(u)
             room = self.room(u["home"])
             if op == "load":
                 self.load_card(cmd, u)
@@ -520,11 +521,11 @@ class Game:
             elif op == "supply":
                 check(u["kind"] in MOBILE, "wrongKind")
                 check(u["fuel"] < FULL, "full")
-                n = self.refuel(u, room)
+                n = self.refuel(u)
                 check(n > 0, "needCredit")
                 return n
             elif op == "repair":
-                self.repair(u, room)
+                self.repair(u)
             elif op == "scrap":
                 check(u["kind"] != "core", "denied")
                 # Dismantling never mints credit, even on a mobile with cargo.
@@ -533,8 +534,7 @@ class Game:
                 ) // 3
                 room["credit"] = min(
                     CAPACITY,
-                    room["credit"]
-                    + max(0, refund - loss({"credit": refund}, self.net.hops(pos(u))) - 1),
+                    room["credit"] + max(0, refund - loss({"credit": refund}, node["hops"]) - 1),
                 )
                 self.team["stats"]["spent"] += 1
                 self.remove(u)
@@ -734,14 +734,13 @@ class Game:
             self.fx(name, room, accepted)
             if not u["cargo"]:
                 u["material"] = ""
-        self.refuel(u, room)
+        self.refuel(u)
         u.update(path=[], status="delivered" if amount else "docked")
         if u["order"] and u["order"]["action"] == "home":
             u["order"] = None
 
-    def refuel(self, u, room):
-        self.managed(u)
-        node = self.net.channel(pos(u))
+    def refuel(self, u):
+        node = self.managed(u)
         payer = self.room(node["home"])
         hops = node["hops"]
         n = min(FULL - u["fuel"], payer["credit"] * LOSS_DIVISOR // (LOSS_DIVISOR + hops))
@@ -860,7 +859,7 @@ class Game:
             pay(
                 self.team,
                 self.room(u["home"]),
-                delivered({"credit": 2}, self.net.hops(pos(u), u["home"])),
+                delivered(PRICES["shot"], self.net.hops(pos(u), u["home"])),
             )
         elif kind == "guard":
             check(u["fuel"] >= 2, "reserve")
@@ -964,7 +963,7 @@ class Game:
         if u["cool"]:
             return
         if u["fuel"] < 2:
-            self.refuel(u, room)
+            self.refuel(u)
         if u["fuel"] < 2:
             u["order"] = {"action": "home"}
             return self.home(u, room)
@@ -1040,7 +1039,7 @@ class Game:
                     u["order"] = {"action": "home"}
                     return self.home(u, room)
                 if not u["fuel"] and u["kind"] != "worker":
-                    check(self.refuel(u, room) > 0, "needCredit")
+                    check(self.refuel(u) > 0, "needCredit")
                 self.move(u, path, "move")
                 if len(path) == 1:
                     u.update(order=None, mode="static", status="ready")
@@ -1065,9 +1064,9 @@ class Game:
             for v in self.units.values()
             if v["side"] == u["side"]
             and not v.get("job")
-            and self.net.live(v)
-            and self.net.channel(pos(v))["home"] == u["home"]
             and v["hp"] < max_hp(v)
+            and (source := self.net.connection(v)) is not None
+            and source["home"] == u["home"]
         ]
 
         def query(name, n, recipe):
@@ -1098,7 +1097,7 @@ class Game:
         elif op in ("fire", "hunt", "defend"):
             self.defend(u, room, enemies, op == "hunt")
         elif op == "mend" and damaged and not u["cool"] and not room["repair"]:
-            self.repair(min(damaged, key=lambda v: v["hp"] / max_hp(v)), room)
+            self.repair(min(damaged, key=lambda v: v["hp"] / max_hp(v)))
             u.update(cool=REPAIR_TIME, status="mend")
         elif op in ("smelt", "make") and not u["cool"]:
             self.craft(op, room, row.get("recipe"), hops=self.net.hops(pos(u), u["home"]))

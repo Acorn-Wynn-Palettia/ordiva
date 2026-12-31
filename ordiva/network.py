@@ -3,7 +3,7 @@
 from collections import deque
 
 from .cards import check
-from .world import dist, pos
+from .world import MOBILE, dist, pos
 
 RANGE = 8
 LOSS_DIVISOR = 20
@@ -66,9 +66,14 @@ class Network:
         check(node is not None, "offline")
         return node["hops"]
 
+    def connection(self, unit):
+        """Only a commissioned mobile or a founding ship can roam between base networks."""
+        job = unit.get("job")
+        if unit["kind"] in MOBILE and (not job or job["kind"] == "core"):
+            return self.channel(pos(unit))
+        if unit["kind"] == "beacon" and not job and unit["id"] not in self.links:
+            return None
+        return self.local.get((unit["home"], pos(unit)))
+
     def live(self, unit):
-        if unit["kind"] == "beacon" and not unit.get("job"):
-            return unit["id"] in self.links
-        if unit["kind"] in ("worker", "guard", "colonist", "freighter"):
-            return pos(unit) in self.cover
-        return (unit["home"], pos(unit)) in self.local
+        return self.connection(unit) is not None

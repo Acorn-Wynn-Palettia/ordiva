@@ -36,7 +36,7 @@ import {
 import { ChipWorks, Cost, Icon, Modal, NumberField, Tool, cardName, useUI } from './ui'
 import {
   distance,
-  link,
+  unitLink,
   shipping,
   carrier,
   keyOf,
@@ -974,7 +974,7 @@ export function Inspector({
   const prices = d.rules.prices
   const surveyor = u?.side === 'me' && u.kind === 'colonist' && u.online && !u.job && distance(u, r) <= 2
   const home = u && g.rooms[u.home]
-  const node = u && own ? link(g, d.rules, u) : undefined
+  const node = u && own ? unitLink(g, u) : undefined
   const payer = node && g.rooms[node.home]
   const hops = node?.hops || 0
   const supply =
@@ -1002,7 +1002,13 @@ export function Inspector({
         <Tool icon={X} className="circle" onClick={exit} label={t('close')} />
       </div>
       <div className="details stack">
-        {kind !== 'fog' && <p>{t(tile?.nest ? 'lairDesc' : label + 'Desc')}</p>}
+        {kind !== 'fog' && (
+          <p>
+            {own && u.online && u.kind === 'tower'
+              ? t('towerCost', d.rules.plans.tower.range!, charge(prices.shot.credit))
+              : t(tile?.nest ? 'lairDesc' : label + 'Desc')}
+          </p>
+        )}
         <div className="row meta">
           {t('worldCoord')} ({cell.x}, {cell.y})
         </div>
